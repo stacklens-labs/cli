@@ -6,7 +6,9 @@ import { configPath, pendingPath, readConfig, writePending } from "../src/config
 import { pipeTerm, run, tmpEnv, ttyTerm } from "./helpers.js";
 
 let server: Server | undefined;
-afterEach(() => new Promise<void>((r) => (server ? server.close(() => r()) : r())));
+/** Node 18 keeps fetch's keep-alive sockets open, so close() alone waits for them forever (Node 19+ drops idle ones). */
+const stop = (s: Server) => new Promise<void>((r) => { s.closeAllConnections(); s.close(() => r()); });
+afterEach(() => (server ? stop(server) : undefined));
 
 /** A fake device-flow server answering the token endpoint from a script of responses. */
 function fakeServer(script: Array<{ status: number; body: unknown }>, seen: Array<{ path: string; body: unknown }> = []): Promise<string> {
@@ -99,7 +101,7 @@ describe("device flow", () => {
       expect(whilePolling.length).toBeGreaterThan(0);
       expect(whilePolling.every((x) => x === false), "pending file still there while the terminal flow polls").toBe(true);
       expect(JSON.parse(readFileSync(pendingPath(env), "utf8")), String(code)).toMatchObject({ device_code: "dc_during" });
-      await new Promise<void>((res) => server!.close(() => res()));
+      await stop(server!);
       server = undefined;
     }
   }, 20_000);
@@ -153,7 +155,7 @@ describe("device flow", () => {
       const r = await run(["login", "--complete"], { env, term: pipeTerm(), fetchImpl: fetch });
       expect(r.code).toBe(error === "access_denied" ? 4 : 3);
       expect(existsSync(pendingPath(env)), error).toBe(false);
-      await new Promise<void>((res) => server!.close(() => res()));
+      await stop(server!);
       server = undefined;
     }
   });
@@ -170,7 +172,7 @@ describe("device flow", () => {
       const hint = JSON.parse(r2.out).error.next_step as string;
       expect(hint, error).toContain("stacklens signup");
       expect(hint, error).not.toContain("stacklens login");
-      await new Promise<void>((res) => server!.close(() => res()));
+      await stop(server!);
       server = undefined;
     }
   });
