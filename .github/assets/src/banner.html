@@ -10,9 +10,9 @@ body{width:1280px;height:600px;background:var(--bg);font-family:Inter,sans-serif
 .glow{position:absolute;inset:-200px -200px auto auto;width:900px;height:900px;background:radial-gradient(circle at 60% 40%,var(--glow),transparent 60%)}
 .grid{position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:40px 40px;opacity:.45;mask-image:linear-gradient(90deg,transparent 0%,#000 55%,#000 100%)}
 .wrap{position:relative;display:flex;gap:48px;padding:70px 56px 0 72px;height:100%}
-.left{width:520px;align-self:center;padding-bottom:70px}
+.left{width:520px;padding-top:18px}
 .logo{height:46px}
-h1{font-size:48px;line-height:1.1;white-space:nowrap;font-weight:700;letter-spacing:-.02em;margin-top:44px}
+h1{font-size:44px;line-height:1.12;font-weight:700;letter-spacing:-.02em;margin-top:44px}
 h1 span{color:var(--acc)}
 .dark h1 span{color:#699AFF}
 p.sub{font-size:19px;line-height:1.5;color:var(--mut);margin-top:20px}
@@ -29,7 +29,9 @@ pre{font-family:"DejaVu Sans Mono","Noto Sans Mono",monospace;font-size:14.2px;l
 <div class="wrap">
  <div class="left">
   <img class="logo" src="LOGO">
-  <h1>Know what companies<br><span>actually use</span></h1>
+  <h1>Know what companies <span>actually use</span></h1>
+  <p class="sub">Technologies, software and vendors of any company, from your terminal or your AI agent. Every detection is cross-checked across 9 independent sources.</p>
+  <div class="chips"><span class="chip">Job postings</span><span class="chip">Website code</span><span class="chip">GitHub</span><span class="chip">DNS</span><span class="chip">Subprocessors</span><span class="chip">Cookie declarations</span><span class="chip">SaaS instances</span><span class="chip">Tag managers</span><span class="chip">Uptime signals</span></div>
  </div>
  <div class="term">
   <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><b>stacklens</b></div>
