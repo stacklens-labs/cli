@@ -2,8 +2,8 @@
 <p align="center">
   <a href="https://stacklens.ai">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stacklens-labs/cli/main/.github/assets/banner-dark.png?v=2">
-      <img alt="Stacklens CLI: know what companies actually use" src="https://raw.githubusercontent.com/stacklens-labs/cli/main/.github/assets/banner-light.png?v=2" width="100%">
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.png">
+      <img alt="Stacklens CLI: know what companies actually use" src=".github/assets/banner-light.png" width="100%">
     </picture>
   </a>
 </p>
