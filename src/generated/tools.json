@@ -1,0 +1,2824 @@
+{
+ "generated_at": "2026-12-09T07:28:27.541Z",
+ "source": "https://app.stacklens.ai/api/mcp",
+ "cli_version": "0.1.0",
+ "tools": [
+  {
+   "name": "stacklens_search",
+   "description": "Look up ONE name across all four catalogues at once (companies, technologies, software products and vendors) and get a few best matches of each, with an exact `total` per group. Free. **Start here when you hold a name and do not know what it is** (HubSpot is a company, a vendor AND software): guessing the wrong catalogue returns zero rows that read like 'we do not have it'. Every row carries `next`, the method that opens it (`stacklens_get_company` or `stacklens_get_product`, with its arguments), and products carry the (catalog_type, slug) pair the other tools take. Within a group, how well the name matches decides first, popularity breaks ties. A domain or URL (`stripe.com`, `hubspot.com/products/crm`) finds the vendors and products whose website it is. Company rows are short public profiles: open one with stacklens_get_company. To page deeper into one kind, use stacklens_search_companies or stacklens_find_product. A group whose index failed says `unavailable: true` with `total: null`: that is not 'nothing found'.\n\nReturns: `data` has four groups, `companies`, `technologies`, `software` and `vendors`, each with its exact `total` and its rows. A company row has `company_slug` (the id other tools take), `name`, `hq_country` and `employee_count`. A product or vendor row has `catalog_type`, `slug`, `name` and `company_count`, the number of companies we observed using it. Every row has `next`, the call that opens it.\n\nNext: stacklens_get_company, stacklens_get_product, stacklens_companies_using_product.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "q"
+    ],
+    "properties": {
+     "q": {
+      "type": "string",
+      "description": "The name, part of a name or a domain (`hubspot`, `stripe.com`, `Stripe, Inc.`)."
+     },
+     "types": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "company",
+        "technology",
+        "software",
+        "vendor"
+       ]
+      },
+      "description": "Which catalogues to search. Omit for all four."
+     },
+     "limit": {
+      "type": "integer",
+      "default": 5,
+      "minimum": 1,
+      "maximum": 25,
+      "description": "Rows per catalogue."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Look the name up among the companies of ONE of your enrichment lists (from stacklens_list_company_lists). Narrows the company group only, so keep `company` in `types`."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_search_companies",
+   "description": "Find companies by name, country, city, industry or headcount, and return their public profile fields, including the headline revenue (latest figure, fiscal year, YoY), which is FREE. Reading never costs credits. `q` accepts a name, a legal name (`Stripe, Inc.`) or a domain (`stripe.com`, or a full URL), and the reply repeats what it understood in `query.interpreted_as`. REQUIRES at least one narrowing argument (`q` or a filter): an unnarrowed search over the whole corpus is refused rather than answered slowly, and an argument this tool does not accept is refused rather than ignored. `uses` finds the companies that use a product among ALL companies, locked or not, e.g. `uses` = `technology:kubernetes` with `country` = `Germany`: this is the way to list prospects you have not unlocked yet. stacklens_companies_using_product lists only the adopters you already OWN, with how confidently we know it and where we learned it. Does NOT return LinkedIn, GitHub or the derived financial ratios (multi-year CAGR, R&D and G&A ratios, reporting currency and year): those need stacklens_unlock_company. Each row carries `next`, the call that opens the company. Not for one company you can already name exactly: stacklens_get_company or stacklens_resolve answers that in one call. The reply's `total` is the exact number of companies that match, not an estimate, so it answers \"how many\" without paging.\n\nReturns: `data` is a page of companies, each with `company_slug` (the id other tools take), `name` and `hq_country`. `total` is the exact number of companies that match, and `has_more` with `next` pages through the rest.\n\nNext: stacklens_get_company, stacklens_company_technographics, stacklens_unlock_company (costs 1 credit, ask the user first).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "q": {
+      "type": "string",
+      "description": "Free-text company name query. Not with `uses` or `not_uses`: name plus product is refused."
+     },
+     "country": {
+      "type": "string",
+      "description": "HQ country by its full English name, e.g. `United States` or `Germany`, spelled exactly as stacklens_company_filter_values `column: country` lists it. With `uses` the spelling is the same: it filters the company's HQ either way."
+     },
+     "city": {
+      "type": "string",
+      "description": "HQ city, e.g. `Berlin`, spelled as stacklens_company_filter_values `column: city` lists it."
+     },
+     "industry": {
+      "type": "string",
+      "description": "Industry, e.g. `Software Development`, as stacklens_company_filter_values `column: industry` lists it."
+     },
+     "employees_min": {
+      "type": "integer",
+      "description": "Headcount, lower bound, e.g. `100`."
+     },
+     "employees_max": {
+      "type": "integer",
+      "description": "Headcount, upper bound, e.g. `500`."
+     },
+     "vacancies_min": {
+      "type": "integer",
+      "description": "Lower bound on job ads ever seen. The cheap `is hiring at all` filter."
+     },
+     "vacancies_max": {
+      "type": "integer",
+      "description": "Upper bound on job ads ever seen."
+     },
+     "tech_count_min": {
+      "type": "integer",
+      "description": "Lower bound on how many products we have observed in their stack."
+     },
+     "tech_count_max": {
+      "type": "integer",
+      "description": "Upper bound on observed stack size."
+     },
+     "revenue_min": {
+      "type": "number",
+      "description": "Annual revenue in BILLIONS of USD (0.5 = $500M). Only ~6.5K companies have a figure, so this also filters hard on `we know their revenue`. Use has_revenue if that is what you meant."
+     },
+     "revenue_max": {
+      "type": "number",
+      "description": "Upper bound on annual revenue, billions of USD."
+     },
+     "size_tier": {
+      "type": "string",
+      "enum": [
+       "small",
+       "medium",
+       "enterprise",
+       "large_enterprise",
+       "unknown"
+      ],
+      "description": "Headcount band. A pure function of employee_count, so it can never disagree with employees_min/max."
+     },
+     "has_revenue": {
+      "type": "boolean",
+      "description": "Only companies that have a revenue figure on file (or, with false, only those that do not)."
+     },
+     "has_github": {
+      "type": "boolean",
+      "description": "Only companies with at least one GitHub repository observed."
+     },
+     "vacancies_per_employee_min": {
+      "type": "number",
+      "description": "Job ads PER EMPLOYEE, lower bound. This is how to FIND job boards, staffing marketplaces and franchise groups, whose postings are mostly not their own. Jobster is 11,266, a normal employer is under 5."
+     },
+     "vacancies_per_employee_max": {
+      "type": "number",
+      "description": "Job ads per employee, upper bound. `20` is the cheap way to DROP aggregators from a hiring-signal query. They otherwise contribute more 'findings' than a thousand real companies. Note it also drops companies with no headcount on file: the ratio is null below 10 listed employees, because under that it measures the denominator rather than the company."
+     },
+     "headcount_growth_min": {
+      "type": "number",
+      "description": "Headcount change over the last quarter, in percent, lower bound (`10` = grew at least 10%)."
+     },
+     "headcount_growth_max": {
+      "type": "number",
+      "description": "Headcount change over the last quarter, in percent, upper bound (negative = shrinking)."
+     },
+     "revenue_growth_min": {
+      "type": "number",
+      "description": "Revenue change over the last reported quarter, in percent, lower bound (`15` = grew at least 15%). Only public companies with quarterly filings carry it."
+     },
+     "revenue_growth_max": {
+      "type": "number",
+      "description": "Revenue change over the last reported quarter, in percent, upper bound (negative = shrinking)."
+     },
+     "sort": {
+      "type": "string",
+      "description": "Order by a field instead of relevance: employee_count (alias employees), vacancy_count (vacancies), revenue_usd_billions (revenue), headcount_delta_pct (headcount_growth), last_vacancy_at (last_job_at), tech_count, name and more. An unknown one is refused with the full list. Companies without the value come last."
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "description": "Direction of `sort` (default desc, asc for name). Refused without `sort`."
+     },
+     "uses": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50,
+      "description": "Companies that use ALL of these products. A catalogue slug (`react`, `hubspot-crm`) or a typed key (`technology:react`, `software:hubspot-crm`). A slug that exists in both catalogues must be typed, and an unknown one is refused. Find slugs with stacklens_find_product. Counts as a narrowing filter. The same pairs as stacklens_companies_using_product lists. Not with `q` or `company_list_id`: whether a named company uses a product is what unlocking it tells you, so narrow by `industry`, `country`, `size_tier` instead."
+     },
+     "not_uses": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50,
+      "description": "Companies that use NONE of these products (same slug forms as `uses`). Excludes only: on its own it does not count as a narrowing filter. Not with `q` or `company_list_id`, as for `uses`."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Only the companies of ONE of your enrichment lists (an id from stacklens_list_company_lists): the companies of its matched rows, up to 20,000. Another organisation's list and an unknown id are refused the same way, an archived one by name. Counts as a narrowing filter and combines with the others (`country`, `industry`, …), but not with `uses` or `not_uses`: which of your companies use a product is what unlocking them tells you."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "description": "1-based page. Follow `next` from the reply instead of counting pages."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 25,
+      "maximum": 100,
+      "description": "Rows per page, 1 to 100."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_companies_using_product",
+   "description": "The companies observed using one technology, software product or vendor, each with how confidently we know it (score, label), how many independent sources saw it, and whether it came from job posts, the website code or GitHub. Free to call. `data` holds only the companies your organisation has UNLOCKED, and filters, `q` and paging apply to them. The rest are counted in `locked_total` (the whole product, counted the way stacklens_quote_technographics counts it, so the unfiltered quote's new_count is the same number) and sampled in `locked_sample`: the top 10 by score, the same ten whatever the filters, on page 1 only. With filters, `locked_matching_filters` counts the locked companies that match them (the filtered quote's `new_count`). An empty `data` with `locked_total` above zero means you own none of them, NOT that nobody uses the product. `total` counts only what you OWN under the filters, so never compare it with a stacklens_adopter_filter_values count, which covers every adopter. To size a filtered selection use stacklens_adopter_filter_values. To get those companies, price them with stacklens_quote_technographics and buy with stacklens_buy_technographics, then call this again. To LIST adopters you have not unlocked, filtered by country, industry or size, use stacklens_search_companies with `uses`: `locked_sample` here is a fixed teaser, not a search. Needs an exact catalogue slug: get one from stacklens_find_product first. Rows carry `company_slug`: pass it straight to stacklens_get_company, stacklens_company_technographics or stacklens_company_jobs. The envelope carries `semantics`: read it before comparing rows across catalog types. `label` follows one rule for technologies, software products and vendors, so it is comparable across them. And a vendor row's `source_count` can exceed the number of `has_*` flags set: evidence inherited from the vendor's products is none of vacancy, website code (`site_scan`) or GitHub, so it has no flag of its own. To see which hiring functions the job posts that name the product fall into, read `job_functions_l1` / `job_functions_l2` on your rows (jobs per hiring function), order them with `sort_by_function` (`l1:count` orders by how many function groups), keep a range with `function_range`, and ask `include_function_totals` for the whole product's numbers. stacklens_company_job_evidence with `function` lists the postings behind a cell. Returns: `data` (your unlocked companies, each with `company_slug`, `score`, `label` and `source_count`), `total`, `page`, `page_size`, `locked_total`, `locked_matching_filters` and `locked_sample`.\n\nNext: stacklens_get_company, stacklens_adopter_filter_values, stacklens_quote_technographics.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "catalog_type",
+     "slug"
+    ],
+    "properties": {
+     "catalog_type": {
+      "type": "string",
+      "enum": [
+       "technology",
+       "software",
+       "vendor"
+      ],
+      "description": "Which catalogue the slug is in: `technology`, `software` or `vendor`, as stacklens_find_product returns it next to the slug."
+     },
+     "slug": {
+      "type": "string",
+      "description": "Catalogue slug, e.g. 'kubernetes'."
+     },
+     "country": {
+      "type": "string",
+      "description": "HQ country, spelled as stacklens_adopter_filter_values `column: country` lists it."
+     },
+     "city": {
+      "type": "string",
+      "description": "HQ city, same spelling source. Pair with `country`: city names repeat."
+     },
+     "industry": {
+      "type": "string",
+      "description": "Industry, as stacklens_adopter_filter_values `column: industry` lists it."
+     },
+     "size_tier": {
+      "type": "string",
+      "enum": [
+       "small",
+       "medium",
+       "enterprise",
+       "large_enterprise",
+       "unknown"
+      ],
+      "description": "Headcount band."
+     },
+     "funding_stage": {
+      "type": "string",
+      "description": "Latest funding stage, e.g. `Seed`, `Series A`, `Private equity`, spelled as stacklens_adopter_filter_values `column: funding_stage` lists it. Present on ~23% of rows, so it also filters hard on `we know their funding`."
+     },
+     "employees_min": {
+      "type": "integer",
+      "description": "Lower bound on headcount."
+     },
+     "employees_max": {
+      "type": "integer",
+      "description": "Upper bound on headcount."
+     },
+     "vacancies_min": {
+      "type": "integer",
+      "description": "Lower bound on open jobs, e.g. `1`: the cheap `is actively hiring` proxy."
+     },
+     "vacancies_max": {
+      "type": "integer",
+      "description": "Upper bound on open jobs."
+     },
+     "tech_count_min": {
+      "type": "integer",
+      "description": "Lower bound on how many technologies we detect at the company."
+     },
+     "tech_count_max": {
+      "type": "integer",
+      "description": "Upper bound on detected technologies."
+     },
+     "confidence": {
+      "type": "string",
+      "enum": [
+       "Low",
+       "Medium",
+       "High",
+       "Verified"
+      ],
+      "description": "How confidently we know THIS company uses THIS product. Filters your unlocked companies."
+     },
+     "source": {
+      "type": "string",
+      "enum": [
+       "vacancy",
+       "site_scan",
+       "github",
+       "dns",
+       "cmp",
+       "instance",
+       "tag_manager"
+      ],
+      "description": "Filter your unlocked companies by how they were detected. `dns` appears as `domain_verified` in the row, `cmp` (the cookie declaration on the company's own site) as `cookie_declared`, `instance` (the company's own address on a SaaS product) as `has_instance`, `tag_manager` (a product the company's site loads through its tag manager) as `has_tag_manager`."
+     },
+     "detection_source": {
+      "type": "string",
+      "description": "Alias of `source`, kept because the grid spells it this way."
+     },
+     "instance_status": {
+      "type": "string",
+      "enum": [
+       "active",
+       "fading",
+       "gone"
+      ],
+      "description": "Usage status of the SaaS instances source: active (seen in the last 3 months), fading (not seen for 4 to 11 months) or gone (not seen for 12 months or more, the row is never removed). Other sources can still show the product. Filters your unlocked companies."
+     },
+     "min_score": {
+      "type": "number",
+      "description": "Lower bound on the detection score, e.g. `60`: a finer cut than `confidence`, which buckets it. Filters your unlocked companies."
+     },
+     "q": {
+      "type": "string",
+      "description": "Narrow YOUR unlocked companies by name. It never reaches the locked ones."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Only YOUR unlocked companies that are in ONE of your enrichment lists (an id from stacklens_list_company_lists: its matched rows, up to 20,000). Narrows `data` only: `locked_total` and `locked_sample` stay the whole product's. Another organisation's list and an unknown id are refused the same way, an archived one by name."
+     },
+     "sort_by_function": {
+      "type": "string",
+      "pattern": "^(l1|l2):[a-z][a-z0-9_]{1,39}$",
+      "description": "Order your unlocked companies by the jobs of one hiring function, most first: `l1:<group>` (e.g. `l1:tech`, `l1:sales`) or `l2:<function>` (e.g. `l2:software_engineering`). Only companies with at least one job of that level are listed, and `total` counts them. `l1:count` or `l2:count` orders by how many functions of that level a company hires for. With filters, `q` or a list it works over at most 20,000 unlocked companies. Every row carries `job_functions_l1` and `job_functions_l2` either way. Every code: stacklens_catalog_vocabulary (`what: \"job_functions\"`)."
+     },
+     "function_range": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "pattern": "^(l1|l2):(count|[a-z][a-z0-9_]{1,39}):(\\d{0,9}):(\\d{0,9})$"
+      },
+      "description": "Keep your unlocked companies within a range, repeatable: `<l1|l2>:<function or count>:<min>:<max>`, at least one bound, both inclusive. `l1:tech:100:` keeps companies with 100 or more Tech & IT jobs, `l2:count::3` those hiring for at most three functions. All ranges use one level, the same as `sort_by_function` when both are set. Without `sort_by_function` the companies come most jobs of that level first. Every code: stacklens_catalog_vocabulary (`what: \"job_functions\"`)."
+     },
+     "include_function_totals": {
+      "type": "boolean",
+      "description": "`true` adds `function_totals`: the product's jobs per hiring function across ALL its adopters, locked ones included, as `{l1: {group: jobs}, l2: {function: jobs}}`. No company is named in it, and a function used by fewer than 10 companies is left out."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "description": "1-based page. `total` in the reply says how many there are."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 25,
+      "maximum": 100,
+      "description": "Rows per page, 1 to 100."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_vendor_coverage",
+   "description": "How completely we observe a VENDOR's portfolio: how many of its products we actually see adopters for. Free. Call it before you conclude anything from a small number: \"12 companies on this product\" and \"12 because we barely observe it\" are the same number and different answers. `observed` out of `total` is the ratio that matters. `range` narrows to the last 7/30/90 days. A smaller number there is a different question, not worse data. ⚠️ The portfolio is capped at 50 products by the sync: `truncated` and `product_count` say when a vendor has more. Not for listing the products themselves: use stacklens_vendor_products.\n\nReturns: `data` rows are the vendor's products with `catalog_type`, `slug`, `name` and `company_count`. `observed` is how many of its products have adopters, `total` how many are listed, `product_count` the size of its portfolio, and `truncated: true` means the list stopped at 50.\n\nNext: stacklens_vendor_products, stacklens_companies_using_product.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "slug"
+    ],
+    "properties": {
+     "slug": {
+      "type": "string",
+      "description": "The VENDOR's slug, e.g. `hubspot` (`catalog_type: vendor` in stacklens_find_product)."
+     },
+     "range": {
+      "type": "string",
+      "enum": [
+       "7d",
+       "30d",
+       "90d",
+       "all"
+      ],
+      "default": "all",
+      "description": "Only adopters seen in the last 7, 30 or 90 days, or `all` (default)."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_adopter_filter_values",
+   "description": "Which values a filter can actually take among ONE product's adopters, under whatever you have already narrowed by. Free. Use it before stacklens_companies_using_product instead of guessing: stacklens_find_product tells you the product exists, this tells you which industries and countries its adopters are in. NOT the same as the global catalogue: under a narrowed selection that one offers values returning zero. Disjunctive: picking a country still lists every other country, so a filter can be undone. Counts are DOCUMENT counts (`count_is`), good for ordering and sizing, usually within a few percent of the exact number. Without `q` they cover every adopter, locked ones included, so they are NOT comparable with the `total` of stacklens_companies_using_product (only your unlocked companies). Size a selection here, then quote it: the exact count a purchase delivers is the quote's `unique_company_count` (new) plus `already_unlocked_count` (owned). With `q` (a company name) they cover only your unlocked companies, and `scope` says so. Not for your own library: the values of your unlocked rows come from stacklens_unlocked_filter_values. Returns: `data`, a list of `{value, count}`, with `total` (how many values), `truncated`, `scope` and `count_is`.\n\nNext: stacklens_companies_using_product, stacklens_quote_technographics.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "slug",
+     "catalog_type",
+     "column"
+    ],
+    "properties": {
+     "slug": {
+      "type": "string",
+      "description": "The product's slug from stacklens_find_product or stacklens_search, e.g. `hubspot-crm`."
+     },
+     "catalog_type": {
+      "type": "string",
+      "enum": [
+       "technology",
+       "software",
+       "vendor"
+      ],
+      "description": "Which catalogue the slug is in: `technology`, `software` or `vendor`, as stacklens_find_product returns it next to the slug."
+     },
+     "column": {
+      "type": "string",
+      "enum": [
+       "industry",
+       "country",
+       "size_tier",
+       "funding_stage"
+      ],
+      "description": "Which filter to list the values of: `industry`, `country`, `size_tier` or `funding_stage`."
+     },
+     "q": {
+      "type": "string",
+      "description": "Company name. With it, the counts cover only your unlocked companies."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "One of your enrichment lists (an id from stacklens_list_company_lists). With it, the counts cover only your unlocked companies in that list, and `scope` says so."
+     },
+     "country": {
+      "type": "string",
+      "description": "HQ country, spelled as stacklens_adopter_filter_values `column: country` lists it."
+     },
+     "industry": {
+      "type": "string",
+      "description": "Industry, as stacklens_adopter_filter_values `column: industry` lists it."
+     },
+     "city": {
+      "type": "string",
+      "description": "HQ city, spelled as stacklens_catalog_vocabulary `what: locations` with `country` lists it."
+     },
+     "size_tier": {
+      "type": "string",
+      "enum": [
+       "small",
+       "medium",
+       "enterprise",
+       "large_enterprise",
+       "unknown"
+      ],
+      "description": "Headcount band."
+     },
+     "funding_stage": {
+      "type": "string",
+      "description": "Latest funding stage, e.g. `Seed`, `Series A` or `Private equity`, spelled as `column: funding_stage` lists it."
+     },
+     "vacancies_min": {
+      "type": "integer",
+      "description": "Lower bound on open jobs."
+     },
+     "vacancies_max": {
+      "type": "integer",
+      "description": "Upper bound on open jobs."
+     },
+     "tech_count_min": {
+      "type": "integer",
+      "description": "Lower bound on detected technologies."
+     },
+     "tech_count_max": {
+      "type": "integer",
+      "description": "Upper bound on detected technologies."
+     },
+     "employees_min": {
+      "type": "integer",
+      "description": "Lower bound on headcount."
+     },
+     "employees_max": {
+      "type": "integer",
+      "description": "Upper bound on headcount."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_company_technographics",
+   "description": "The full technology stack of ONE company, with confidence and detection source per entry. Free. A company your team has not revealed returns its top 10 entries by score and `locked: true`: that is a teaser, not the whole stack, and it is there so you can judge whether revealing is worth a credit. On a locked company sort and filters are ignored, it is always the same ten, and there is no page 2. Takes the company SLUG (from stacklens_search_companies), never a number. Each row names its product by `catalog_type` and `product_slug`, the pair stacklens_get_product and stacklens_companies_using_product take, and its `next` opens that product. Not for finding companies that use a product: that is stacklens_search_companies with `uses`. On a revealed company each row also says how many unique jobs named it (`job_count`, `job_countries`, `job_cities`) and which job functions those jobs are in (`job_functions_l1`: 16 groups such as `tech` or `sales`, `job_functions_l2`: 60 functions such as `software_engineering`, each `{function: jobs}`, and how many in `job_function_count_l1` and `job_function_count_l2`). stacklens_company_job_evidence lists those postings. Every row also names the product's category, broad to narrow: `category_l1`, `category_l2`, `category_l3`. To keep only one category (\"which of their stack is CRM\") pass `category` instead of reading every row.\n\nReturns: `data` rows are products in the company's stack with `catalog_type`, `master_id`, `product_slug`, `product_name`, the category broad to narrow in `category_l1`, `category_l2`, `category_l3`, `score` (0 to 100, how sure we are) with its `label` (`Verified`, `High`, `Medium`, `Low`), `source_count`, `first_seen_at` and `last_seen_at`. `locked: true` means the company is not revealed and `data` is its top 10. `total` is the full stack size.\n\nNext: stacklens_company_job_evidence, stacklens_get_product, stacklens_unlock_company (costs 1 credit, ask the user first).",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "company_slug"
+    ],
+    "properties": {
+     "company_slug": {
+      "type": "string",
+      "description": "The company, e.g. `stripe`: `company_slug` from stacklens_search_companies, stacklens_search or stacklens_resolve."
+     },
+     "catalog_type": {
+      "type": "string",
+      "enum": [
+       "technology",
+       "software"
+      ],
+      "description": "Only `technology` rows (open source, e.g. kubernetes) or only `software` rows (products, e.g. hubspot-crm). Omit for both."
+     },
+     "source": {
+      "type": "string",
+      "enum": [
+       "vacancy",
+       "site_scan",
+       "github",
+       "dns",
+       "cmp",
+       "instance",
+       "tag_manager"
+      ],
+      "description": "Require evidence of a kind. `dns` appears as `domain_verified` in the row, `cmp` as `cookie_declared`, `instance` as `has_instance`, `tag_manager` as `has_tag_manager`."
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "score",
+       "name",
+       "rank",
+       "source_count"
+      ],
+      "description": "Order the stack by `score`, `name`, `rank` or `source_count`. Without it you read the stack in storage order, which is not \"their most important tech first\"."
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "description": "Direction of `sort`. Default desc."
+     },
+     "label": {
+      "type": "string",
+      "enum": [
+       "Verified",
+       "High",
+       "Medium",
+       "Low"
+      ],
+      "description": "Only entries at this confidence label (`Verified` is the strongest): the server-side way to keep just what we are sure of."
+     },
+     "category": {
+      "type": "string",
+      "description": "Only products in this category: a name at any level, e.g. `CRM` or `Payments`, as stacklens_catalog_vocabulary with `what: \"categories\"` prints them. Case does not matter. An unknown name is refused."
+     },
+     "vendor": {
+      "type": "string",
+      "description": "Only products of this vendor: its slug, e.g. `salesforce` (`catalog_type: vendor` in stacklens_find_product). An unknown slug is refused."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "description": "Page of a revealed stack, 1-based. Follow `next` from the reply instead of counting. A locked company has no page 2."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 50,
+      "maximum": 250,
+      "description": "Rows per page, 1 to 250."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_unlocked_technographics",
+   "description": "Everything your organisation has UNLOCKED, one row per company and product: the rows of the app's Unlocked companies table, with firmographics, the product, `score`/`label`, how it was detected and `unlocked_at`. Free. Rows count toward the daily row budget. Use it to answer \"what do we already own\", \"what did we buy this week\" (`unlocked_at`), or \"which of our companies run X\" (`product_slug`) without buying anything. Every column of the table is a filter: pass `filters` keyed by the row's field names. For one company's stack use stacklens_company_technographics. For companies you have not unlocked, use stacklens_companies_using_product. Rows carry `company_slug` for stacklens_get_company and stacklens_company_jobs. `job_count`, `job_countries` and `job_cities` on a row say how many unique jobs named the product there and where. For distinct companies rather than rows, call stacklens_unlocked_filter_values with `column` = `company_name`: one value per company with its row count, and `total` is the number of companies (two companies with the same name count once). Returns: `data` (one row per company and product, with `company_slug`, `product_slug`, `score`, `label` and `unlocked_at`), `total`, `page`, `page_size`, `has_more` and `next`.\n\nNext: stacklens_company_job_evidence, stacklens_get_company, stacklens_export_rows.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "q": {
+      "type": "string",
+      "description": "Part of a company name or slug, to find one company in your library."
+     },
+     "table_id": {
+      "type": "string",
+      "description": "Only the rows of one of your tables (an id from stacklens_list_tables): the table's grid in the app."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Column filters keyed by the row's field names, e.g. {\"company_hq_country\": [\"Germany\", \"France\"], \"score\": \"60..\", \"unlocked_at\": \"2026-11-01..\", \"product_slug\": \"kubernetes\"}. A list column takes a value or an array (any of them), `<column>Not` (none of them) and `<column>Empty` (`1` empty, `0` not). A number column takes `min..max` (either bound may be empty), an exact number, `<column>Ne`, `<column>Gt`, `<column>Lt`. A date column takes `from..to`, the upper bound excluded. A text column (`company_website`, `company_linkedin_url`) takes `<column>Contains`. Values of a list column: stacklens_unlocked_filter_values."
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "company_name",
+       "company_industry",
+       "company_hq_country",
+       "company_hq_city",
+       "company_size_tier",
+       "company_employee_count",
+       "company_revenue_usd_billions",
+       "company_revenue_yoy",
+       "company_funding_amount",
+       "company_funding_stage",
+       "company_total_vacancy_count",
+       "company_vacancies_30d",
+       "company_tech_count",
+       "unlocked_at",
+       "catalog_type",
+       "category_l1",
+       "category_l2",
+       "category_l3",
+       "score",
+       "label",
+       "tech_rank_in_company",
+       "rank_in_l1",
+       "rank_in_l2",
+       "rank_in_l3",
+       "product_company_count",
+       "vendor_name",
+       "source_count",
+       "mentions_total",
+       "mentions_7d",
+       "mentions_30d",
+       "mentions_90d",
+       "mentions_180d",
+       "mentions_365d",
+       "github_repo_count",
+       "first_seen_at",
+       "last_seen_at"
+      ],
+      "description": "A column to order by. Default `score`."
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "description": "Direction of `sort`. Needs `sort`."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "description": "1-based page. `total` in the reply says how many there are."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 25,
+      "maximum": 100,
+      "description": "Rows per page, 1 to 100."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_unlocked_filter_values",
+   "description": "Which VALUES a list column of your unlocked companies holds, with how many rows carry each, under the other filters you pass. Free. Use it before filtering stacklens_unlocked_technographics instead of guessing a spelling. The column's own filter is ignored, so picked values do not hide the others. Answers `data`, a list of `{value, count}`. Not for companies you have not unlocked: those values come from stacklens_adopter_filter_values. Returns: `data`, a list of `{value, count}`, with `total` (how many values) and `truncated`.\n\nNext: stacklens_unlocked_technographics.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "column"
+    ],
+    "properties": {
+     "column": {
+      "type": "string",
+      "enum": [
+       "company_name",
+       "company_industry",
+       "company_hq_country",
+       "company_hq_city",
+       "company_size_tier",
+       "company_funding_stage",
+       "product_slug",
+       "catalog_type",
+       "category_l1",
+       "category_l2",
+       "category_l3",
+       "sources",
+       "instance_status",
+       "label",
+       "vendor_name"
+      ],
+      "description": "The list column whose values you want, e.g. `company_hq_country` or `product_slug`."
+     },
+     "q": {
+      "type": "string",
+      "description": "Part of a company name or slug."
+     },
+     "table_id": {
+      "type": "string",
+      "description": "Only the rows of one of your tables."
+     },
+     "filters": {
+      "type": "object",
+      "description": "The same filters as stacklens_unlocked_technographics."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_company_job_evidence",
+   "description": "The job postings behind ONE row of a company's stack: which postings named this product, when, where, the phrase that matched with a short excerpt, and every copy of the same posting we hold, each with its link. `function` narrows them to one hiring function, a key of the row's `job_functions_l1` / `job_functions_l2`. Free. Pass the row's `catalog_type` and `master_id` from stacklens_company_technographics. `summary` counts unique jobs (a job posted on several boards counts once), all job links, countries and cities. Every posting of the pair is listed, newest first, page by page. A company your team has not revealed returns `data: []`, `summary: null` and `locked: true`, and stacklens_unlock_company reveals it. Not for all of a company's postings: use stacklens_company_jobs.\n\nReturns: `summary` counts the unique jobs (`job_count`), all their copies (`posting_count`), the countries and cities, and the first and last posting date. `data` rows are jobs with `job_title`, `posted_date`, `matched_term`, the `snippet` around it, the `section` it sat in and `postings`, every copy with its `url`.\n\nNext: stacklens_company_jobs, stacklens_get_company.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "company_slug",
+     "catalog_type",
+     "master_id"
+    ],
+    "properties": {
+     "company_slug": {
+      "type": "string",
+      "description": "The company, e.g. `stripe`: `company_slug` from stacklens_search_companies, stacklens_search or stacklens_resolve."
+     },
+     "catalog_type": {
+      "type": "string",
+      "enum": [
+       "technology",
+       "software",
+       "vendor"
+      ],
+      "description": "The stack row's `catalog_type`."
+     },
+     "master_id": {
+      "type": "integer",
+      "description": "The product's id: `master_id` of the stack row."
+     },
+     "location": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Only postings in this country or city, spelled as the `options` of the answer list them (`Germany`, `Berlin`). Repeat it for several places: a posting in any of them matches."
+     },
+     "posted_date_from": {
+      "type": "string",
+      "description": "Only postings published on or after this date, `YYYY-MM-DD`."
+     },
+     "posted_date_to": {
+      "type": "string",
+      "description": "Only postings published before this date, `YYYY-MM-DD`."
+     },
+     "job_title": {
+      "type": "string",
+      "description": "Only postings whose title contains this text, case-insensitive."
+     },
+     "q": {
+      "type": "string",
+      "description": "Search the postings' titles, countries, cities and job functions, case-insensitive."
+     },
+     "function": {
+      "type": "string",
+      "pattern": "^(l1|l2):[a-z][a-z0-9_]{1,39}$",
+      "description": "Only postings of one hiring function: `l1:<group>` (16 groups, e.g. `l1:tech`, `l1:sales`) or `l2:<function>` (60 functions, e.g. `l2:software_engineering`, `l2:b2b_sales`). The codes are the keys of `job_functions_l1` and `job_functions_l2` on the stack row, and `total` then equals that key's number. Every code: stacklens_catalog_vocabulary (`what: \"job_functions\"`)."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "description": "1-based page. Follow `next` from the reply instead of counting pages."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 20,
+      "maximum": 50,
+      "description": "Rows per page, 1 to 50."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_company_jobs",
+   "description": "Every open posting ONE company has, with the full description text. Free. Hiring is the EARLIEST signal of adoption (a posting asking for Kubernetes experience runs months ahead of the stack showing it), and the description is the evidence a detector reads. A company your team has not revealed returns NO postings: `data` is empty, `locked: true`, and `total` is its real number of postings. stacklens_unlock_company reveals it, then call this again. Takes the company SLUG, never a number. For a revealed company, narrow with `country` (a full country name, e.g. `Germany`), `job_function`, `work_type`, `seniority_level` and `months`. For the postings that named ONE product of the stack, use stacklens_company_job_evidence instead.\n\nReturns: `data` rows are postings with `job_id`, `job_title`, `job_url`, `country`, `city`, `posted_date`, `seniority_level`, `job_function` and the full `description`. `total` is the number of postings. `locked: true` means the company is not revealed and `data` is empty while `total` stays real.\n\nNext: stacklens_company_technographics, stacklens_get_company.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "company_slug"
+    ],
+    "properties": {
+     "company_slug": {
+      "type": "string",
+      "description": "The company, e.g. `stripe`: `company_slug` from stacklens_search_companies, stacklens_search or stacklens_resolve."
+     },
+     "months": {
+      "type": "integer",
+      "enum": [
+       1,
+       3,
+       6,
+       12
+      ],
+      "default": 12,
+      "description": "How far back postings go: 1, 3, 6 or 12 months."
+     },
+     "country": {
+      "type": "string",
+      "description": "Full country name, e.g. `Germany`."
+     },
+     "work_type": {
+      "type": "string",
+      "enum": [
+       "remote",
+       "hybrid",
+       "onsite"
+      ],
+      "description": "`remote`, `hybrid` or `onsite`."
+     },
+     "employment_type": {
+      "type": "string",
+      "description": "e.g. `Full-time`, spelled as the `employment_type` of the postings this tool returns."
+     },
+     "job_function": {
+      "type": "string",
+      "description": "e.g. `Engineering and Information Technology`, spelled as the `job_function` of the postings this tool returns."
+     },
+     "seniority_level": {
+      "type": "string",
+      "description": "Seniority of the role, e.g. `Mid-Senior level`, spelled as the `seniority_level` of the postings this tool returns."
+     },
+     "product": {
+      "type": "string",
+      "description": "Only postings that named one product: `<catalog_type>:<master_id>` of a stack row, e.g. `software:461412`."
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "collected_at",
+       "posted_date",
+       "job_title",
+       "country",
+       "job_function",
+       "employment_type"
+      ],
+      "default": "collected_at",
+      "description": "Order by: `collected_at` (when we saw it, default), `posted_date`, `job_title`, `country`, `job_function`, `employment_type`."
+     },
+     "dir": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "default": "desc",
+      "description": "Direction of `sort`."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "description": "1-based page. Follow `next` from the reply instead of counting pages."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 50,
+      "maximum": 100,
+      "description": "Rows per page, 1 to 100."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_get_company",
+   "description": "Everything we know about one company, by `company_slug`. Free, and it carries the same public fields a search row does, the headline revenue among them. Premium fields (LinkedIn, GitHub, and the derived financial ratios) appear only if your team has revealed it. `locked: true` says which case you are looking at, because a locked company and one with genuinely empty data return the same shape. Not for finding a company by name: search with stacklens_search_companies or stacklens_resolve first.\n\nReturns: `data` has `company_slug`, `name`, `hq_country`, `employee_count`, `tech_count` and the other public fields. `locked: true` means your team has not revealed it, and `hidden_fields` names the fields that unlocking adds. `actions` holds the calls for its stack, its jobs and the unlock with its price.\n\nNext: stacklens_company_technographics, stacklens_company_jobs, stacklens_unlock_company (costs 1 credit, ask the user first).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "company_slug": {
+      "type": "string",
+      "description": "The company's slug, as `company_slug` of any row."
+     },
+     "id": {
+      "type": "string",
+      "description": "Same value as `company_slug` (the `id` that stacklens_resolve returns). Pass one of the two."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_find_product",
+   "description": "Look up technologies, software products and vendors by name and return their exact catalogue slugs with adopter counts. Free. Call this BEFORE any tool that takes a slug: a guessed slug returns an empty result that is indistinguishable from 'nobody uses this', and reporting that to a user would be a confident falsehood. Each row carries the (catalog_type, slug) pair and `next`, the call that opens it. Not for companies: that is stacklens_search_companies (or stacklens_search when you do not know which).\n\nReturns: `data` rows have `catalog_type` (`technology`, `software` or `vendor`), `slug`, `master_id` (the id stacklens_company_job_evidence takes as `master_id`, and stacklens_company_jobs as `product` in the form `software:461412`), `name`, the category broad to narrow in `category_l1`, `category_l2`, `category_l3`, the maker in `vendor_name` and `vendor_slug`, and `company_count`, the number of companies we observed using it. `total` is exact. With `q` and no `catalog_type` the three catalogues are merged by how well the name matches, then by `company_count`, so on a bare brand (`Salesforce`, `Hotjar`) the `vendor` row usually comes first: a vendor counts the companies using any of its products. Choose by the question. About the brand as a whole (what it makes, who buys anything from it): take the `vendor` row and list its products with stacklens_vendor_products. About one product (who uses Hotjar): take the `technology` or `software` row whose `vendor_slug` is the vendor row's `slug`, and pass its (`catalog_type`, `slug`) pair on. To see products only, pass `catalog_type`.\n\nNext: stacklens_get_product, stacklens_companies_using_product, stacklens_quote_technographics.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "q": {
+      "type": "string",
+      "description": "Product name, or part of one."
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "company_count",
+       "name"
+      ],
+      "description": "How to order matches of equal quality. Applies when you set `catalog_type` (or ask for technologies and software only). Default `company_count` desc, how many adopters we observed, so among equally good name matches the most-adopted comes first, and an exact name can sit below a more popular partial match. IGNORED when the search spans vendors and products (the default when you pass `q` without `catalog_type`), because that answer is merged by relevance to `q`."
+     },
+     "order": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "description": "Direction of `sort`. Default desc."
+     },
+     "min_adopters": {
+      "type": "integer",
+      "description": "Drop products with fewer observed adopters than this. The cheap way past long-tail near-duplicates in a catalogue of 144K."
+     },
+     "catalog_type": {
+      "type": "string",
+      "enum": [
+       "technology",
+       "software",
+       "vendor"
+      ],
+      "description": "Optional. OMIT IT to search all three at once. That is almost always what you want, because you rarely know in advance whether a name is a technology, a software product or a vendor. Snowflake is `software`, Kubernetes is a `technology`, and guessing wrong returns zero rows that read like 'we do not have it'."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 10,
+      "maximum": 200,
+      "description": "Rows per page, 1 to 200."
+     },
+     "category": {
+      "type": "string",
+      "description": "Only products under this category: a name at any level (`CRM`) or a path (`Sales > CRM`), as stacklens_catalog_vocabulary with `what: \"categories\"` prints them. Spaces around `>` and letter case do not matter. An unknown name is refused. Works without `q`: `category` alone lists the technologies and software in it, most adopted first."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "description": "1-based page. `total` in the reply says how many there are."
+     },
+     "website": {
+      "type": "string",
+      "description": "The product's or vendor's own site instead of (or with) a name: `hubspot.com` lists the vendor and its products on that domain, `https://www.hubspot.com/products/crm` lists the product at exactly that page. Use it when the user gives a URL, not a name. A value that is not an address is refused."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_resolve",
+   "description": "Turn what you already have (domains, website URLs, LinkedIn company links, company names (with optional country/city/employees/industry hints), product or vendor names and websites, or an id you stored earlier) into Stacklens ids, up to 1000 items per call. Free, and it returns identity only: `id`, `name`, `canonical_domain` (companies), `catalog_type` (products), `match_level`, `confidence`, and `merged_from` when an id you held was merged into this one. No candidates are ever listed: an input that names several companies answers `id: null, reason: \"ambiguous\"`: add a domain or hints. Pass the returned company `id` to stacklens_get_company, a product's (`catalog_type`, `id`) to any tool that takes a product slug. A daily allowance per organisation set by its plan: 1,000 items on Free, more on paid plans. Past it the call answers 429 `resolve_budget_exhausted`. Not for browsing: to see the candidates for a name, use stacklens_search.\n\nReturns: `data` has one row per input, in input order, with `type` (`company` or `product`), `index`, `input` and `id`. A matched row adds `name`, `match_level`, `confidence`, `merged_from`, and `canonical_domain` for a company or `catalog_type` for a product. An unmatched row has `id: null`, a `reason` and a `hint`. `matched` counts the matches, `resolve_budget` shows what is left today.\n\nNext: stacklens_get_company, stacklens_get_product.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "companies": {
+      "type": "array",
+      "description": "Each item a string (a domain, URL, LinkedIn link or name, the kind is guessed) or an object with any of `website`/`domain`, `linkedin`, `slug` (an id you hold), `email`, `name`, plus hints `country`, `city`, `employees`, `industry` that narrow a `name` and never match alone.",
+      "items": {
+       "type": [
+        "string",
+        "object"
+       ]
+      }
+     },
+     "products": {
+      "type": "array",
+      "description": "Each item a product name, `{name, catalog_type?}`, `{website, catalog_type?}` (a vendor's or product's site, `domain` works too), or `{slug, catalog_type}` for an id you hold. A bare domain names the vendor whose site it is (`hubspot.com` → HubSpot), or the one product whose site it is when no vendor has it. A URL with a path names the product at exactly that address (`hubspot.com/products/crm` → HubSpot CRM). `catalog_type` is `software`, `technology` or `vendor`. Without it a name that exists in two catalogues is ambiguous.",
+      "items": {
+       "type": [
+        "string",
+        "object"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_catalog_vocabulary",
+   "description": "The global vocabularies, each value with how many it covers. Free. `what: \"categories\"` is the category TREE (L1 → L2 → L3) of one catalogue with a product count on every node: narrow by category before you search, instead of guessing slugs. `what: \"industries\"` is every industry a company can carry, by population. `what: \"locations\"` is countries: pass `country` to get its cities, and `q` with it to search cities by prefix (`ber` → Berlin) when the list is `truncated`. `what: \"job_functions\"` is the 16 hiring-function groups and their 60 functions with labels and definitions: the keys of `job_functions_l1` / `job_functions_l2` and the values of `function`, `sort_by_function` and `function_range`. These are WHOLE-CORPUS lists: to see which values survive your current company filters, use stacklens_company_filter_values instead.\n\nReturns: For `categories`: `l1`, a tree of `name` with `l2` and then `l3` children, each `l3` with a `count` of products. For `industries` and `locations`: `data` rows of `value` and `count`, with `truncated: true` when the list was cut. For `job_functions`: `groups`, each with `code`, `label` and its `functions`.\n\nNext: stacklens_search_companies, stacklens_find_product.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "what"
+    ],
+    "properties": {
+     "what": {
+      "type": "string",
+      "enum": [
+       "categories",
+       "industries",
+       "locations",
+       "job_functions"
+      ],
+      "description": "Which list: `categories`, `industries`, `locations` or `job_functions`."
+     },
+     "catalog_type": {
+      "type": "string",
+      "enum": [
+       "software",
+       "technology",
+       "vendor"
+      ],
+      "description": "For `categories`: whose tree. Default software."
+     },
+     "country": {
+      "type": "string",
+      "description": "For `locations`: list this country's cities instead of countries. The English name as `locations` lists it, e.g. `Germany` (not `DE`)."
+     },
+     "q": {
+      "type": "string",
+      "description": "For `locations` with `country`: search the city names."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_vendor_products",
+   "description": "Every product of ONE vendor that we have adopters for, paged, each with its (catalog_type, slug) pair and adopter count. Free. Use this instead of the `products` array on stacklens_get_product: that array stops at 50, and big vendors have more (Oracle has 190). Take the vendor's `slug` from stacklens_find_product or stacklens_search. Rows come ranked by adopter count, most adopted first (equal counts by slug), so there is no sort argument.\n\nReturns: `data` rows have `catalog_type`, `slug`, `name` and `company_count`, the number of companies we observed using that product, most adopted first. `total` is how many products the vendor has with adopters, and `has_more` with `next` pages through them.\n\nNext: stacklens_get_product, stacklens_companies_using_product.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "slug"
+    ],
+    "properties": {
+     "slug": {
+      "type": "string",
+      "description": "The VENDOR's slug, e.g. `hubspot` (`catalog_type: vendor` in stacklens_find_product)."
+     },
+     "page": {
+      "type": "integer",
+      "default": 1,
+      "minimum": 1,
+      "description": "1-based page. Follow `next` from the reply instead of counting pages."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 50,
+      "maximum": 200,
+      "description": "Rows per page, 1 to 200."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_spend_breakdown",
+   "description": "Where the credits went, by day. Free. stacklens_credit_balance answers with the BALANCE, this answers what spent it: one entry per day split into `unlocks` and `detectors`, plus the same-length window before it. Use it when the balance dropped and you need to know whether it was your own reveals or a detector releasing findings. `previous_total: null` means there was no previous window at all, which is not the same as a flat one. The reply NAMES the scope it answered at (`scope`) and the widest you may see (`max_scope`). Without `scope` it answers at `max_scope`: the whole organisation for an organisation admin, the team for a team admin, otherwise only your own spend. stacklens_credit_balance shows the ORGANISATION's balance, so for a key without admin rights these days need not add up to the drop in it. For THIS MONTH so far, read `month_to_date.total`: it counts from the 1st of the current month (UTC) to today whatever `days` you pass, while `total` covers the whole window. Do NOT call it for the balance itself: stacklens_credit_balance answers that. Returns: `scope`, `max_scope`, `days`, `from` and `to` (`YYYY-MM-DD`, UTC, both included), `total` and `previous_total` in credits, `bands` (the window's `unlocks` and `detectors`), `month_to_date` (`from`, `to`, `total` and `bands` for the calendar month so far) and `series`: one entry per day of the window, days without spend included, each `{\"day\": \"2026-12-07\", \"unlocks\": 3, \"detectors\": 0}`.\n\nNext: stacklens_credit_balance.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "days": {
+      "type": "integer",
+      "default": 30,
+      "minimum": 7,
+      "maximum": 90,
+      "description": "Window in days, 7 to 90. Default 30."
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "mine"
+      ],
+      "description": "Narrows to your own rows. Cannot widen."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_credit_balance",
+   "description": "How many companies your team can still reveal, and what a reveal costs. Free. Call it before stacklens_unlock_company when the user asks to reveal several: otherwise you find out mid-task by being refused. Do NOT call it for the price of a set of companies: stacklens_quote_technographics counts that. Returns: `balance` (credits left in the ORGANISATION's wallet, shared by all its teams), `unlocked_companies`, `plan`, `status`, `period_ends_at`, `period_limit` (this team's cap for the period, `null` = none), `daily_reveal_cap`, and this key's `key_daily_credit_cap`, `key_credits_spent_today` and `key_credits_left_today`.\n\nNext: stacklens_quote_technographics, stacklens_unlock_company (costs 1 credit, ask the user first).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "stacklens_get_org",
+   "description": "Read your organisation's identity: `id`, `name`, `legal_name`, `billing_email`, `tax_id` and `website`. Free. Needs a key with the `admin` scope: any other key gets 403 `scope_not_granted`. Call it when the user asks under which name, legal name or billing email the account runs. Do NOT call it for the plan, balance or limits: stacklens_diagnose_access and stacklens_credit_balance answer those. No tool changes these fields. An admin changes them in the app's settings, or over REST with the same key. Returns: `data[0]` with those six fields.\n\nNext: stacklens_diagnose_access.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "stacklens_unlock_company",
+   "description": "Reveal ONE company or MANY in a single charge: the tool that costs money. Call it when the user wants a company's premium fields (LinkedIn, GitHub, the derived financial ratios) and its full stack and job posts, which stay a teaser until revealed. Not for buying every company of a product: stacklens_quote_technographics prices that and stacklens_buy_technographics buys it. Price: the team's rate per company (1 credit by default) from the team's balance. A revealed company stays open while the plan is paid, and for 90 days from the reveal on Free, so revealing the same one twice charges once. With `company_slug` it answers `company_slug`, `already_unlocked` and `next` (stacklens_get_company opens it). With `companies` or `company_list_id` it answers four lists of slugs: `unlocked_ids` (revealed now), `already_unlocked_ids` (yours already, free), `skipped_missing_ids` (no such company) and `duplicate_ids`, plus `credits_charged`, and `capped` with `cap_binding` when a daily limit cut the batch. For a list, send `dry_run: true` first: it prices it for free. Needs an API key carrying the `unlock` scope, a read-only key is refused by name. `dry_run: true` also works with ONE `company_slug`: it prices that company and charges nothing. Ask the user before calling this: it spends their money. Returns: for one `company_slug`, `company_slug`, `unlocked`, `already_unlocked` and `next`. For a list, `unlocked_ids`, `already_unlocked_ids`, `cap_skipped_ids`, `skipped_missing_ids`, `duplicate_ids`, `capped` and `cap_binding`, with the charge in `usage.credits_charged`. With `dry_run: true`, for one `company_slug` as for a list, the answer is the list form and nothing is charged: `would_unlock_ids` (the slugs it would reveal), `would_charge_credits`, `already_unlocked_ids`, `balance_after`, `insufficient` and `shortfall`.\n\nNext: stacklens_get_company, stacklens_company_technographics, stacklens_company_jobs.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "company_slug": {
+      "type": "string",
+      "description": "One company, e.g. `\"stripe\"`. Use `companies` for a list."
+     },
+     "companies": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Up to 5000 company slugs in ONE charge, e.g. `[\"stripe\", \"notion-so\"]` (case does not matter, and a company named twice is charged once, its repeats coming back in `duplicate_ids`). Prefer this over calling the tool in a loop: the rate limit is 120 requests a minute, so a list of 500 cannot be bought one at a time."
+     },
+     "company_slugs": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Older name of `companies`. Send one of the two, not both."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Reveal the matched companies of ONE of your enrichment lists (up to 5000), instead of naming them. Combine with `dry_run` to see the bill first."
+     },
+     "dry_run": {
+      "type": "boolean",
+      "description": "With `companies` or `company_list_id`: price the list without charging. Says how many are new, how many you already own, what it would cost, your balance, the balance after, and whether it is enough (`insufficient`, `shortfall`). Free."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_quote_technographics",
+   "description": "Price a technographics purchase BEFORE paying: how many companies use these products, how many you already own, what it would cost, and what your balance would be afterwards. Free and safe to call as often as you like: nothing is charged and nothing is created. Returns a `quote_token`. Hand that to stacklens_buy_technographics to actually buy. Scope a product by the PAIR (catalog_type, slug) from stacklens_find_product: a slug alone can name both a technology and a vendor, and pricing the wrong one costs real money. Reading the counts: unique_company_count is the companies you would newly get (matching_company_count and new_count are older names for the same number), already_unlocked_count you own already, unlockable_count is lower only when today's company limit binds, and credits_required is what the buy costs. When the balance is short, `insufficient` is true, `shortfall` says by how much and `affordable_count` how many companies it does pay for. `next` holds the buy call ready to send with your own idempotency_key. Not for one or a few named companies: stacklens_unlock_company reveals those, and its `dry_run: true` prices them. The counts and `credits_required` cover the WHOLE selection, every company that matches, not one page of a list. `unique_company_count` plus `already_unlocked_count` is every adopter the selection matches: the first is `locked_matching_filters` of stacklens_companies_using_product under the same filters (`locked_total` with none), the second its `total`, the companies you already own. A value's count in stacklens_adopter_filter_values is the same sum when its `count_is` is `companies`. `country` and the other filters go inside `filters`, e.g. `{\"country\": [\"Germany\"]}` (one value may also be a plain string), not as a top-level argument the way stacklens_search_companies takes `country`. Returns: `data[0]` with `quote_token`, `unique_company_count`, `already_unlocked_count`, `credits_required`, `balance`, `balance_after`, `insufficient`, `shortfall`, `affordable_count`, `capped` and `next`.\n\nNext: stacklens_credit_balance, stacklens_buy_technographics (costs credits per company, show the quote and ask the user first).",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "scopes"
+    ],
+    "properties": {
+     "scopes": {
+      "type": "array",
+      "description": "1-200 catalog selections, each `{catalog_type, slug}`. Several are priced together. A vendor selection takes `without_products: true` to price only the companies that use the vendor and none of its products.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "catalog_type": {
+         "type": "string",
+         "enum": [
+          "technology",
+          "software",
+          "vendor"
+         ],
+         "description": "The catalogue stacklens_find_product returns next to the slug."
+        },
+        "slug": {
+         "type": "string",
+         "description": "Catalogue slug, e.g. `hubspot-crm`."
+        },
+        "without_products": {
+         "type": "boolean",
+         "description": "Vendor only. `true` prices the companies that use the vendor itself (for example its DNS record or cookie banner) and none of its products. On a technology or software it is refused."
+        }
+       }
+      }
+     },
+     "filters": {
+      "type": "object",
+      "description": "Narrow who you buy, with the adopter list's own names: country, city, industry, size_tier, funding_stage, employees_min / employees_max, vacancies_min / vacancies_max and tech_count_min / tech_count_max, each taking a list of values or a number. How a company was detected and how confidently (confidence, min_score, source, detection_source, instance_status, function_range) is not a price filter: it narrows your unlocked companies once you own them, and here it is refused with a sentence that says so. A key the quote does not read is refused and named, never ignored. Call stacklens_adopter_filter_values for what exists on THIS product before guessing. Example: `{\"country\": [\"Germany\"], \"size_tier\": [\"medium\", \"enterprise\"]}`, spelled as that tool lists the values."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_buy_technographics",
+   "description": "Buy the adopters priced by stacklens_quote_technographics. THIS ONE SPENDS THE TEAM'S CREDITS: the price is the quote's `credits_required` (the team's rate per new company, 1 credit by default), never more. Never call it first: it takes the `quote_token` of a quote, so the price you were shown is the price you pay. Pass an `idempotency_key` you generate: repeating the same key never charges twice, which matters when a call times out and you cannot tell whether it landed. Ask the user before calling this. Calls with the same key at the same time make one purchase (the rest return it with `replayed: true`). An expired or spent token answers `quote_expired`: quote again. What you buy are company×product PAIRS: the answer names the companies it unlocked in `unlocked` (up to 1000, each with `company_slug`, `name` and `next`, the call that opens it) and counts them in `unlocked_count`, with `credits_charged` and `new_balance`, and those rows then come back unlocked from stacklens_companies_using_product. It does NOT create a table: use stacklens_manage_tables if you want the result saved as one. Returns: `data[0]` with `unlocked` (the purchased companies, each with `company_slug`), `unlocked_count`, `already_unlocked_count`, `credits_charged`, `new_balance`, `completed` and `stopped_reason`, and `replayed` next to `data`.\n\nNext: stacklens_companies_using_product, stacklens_unlocked_technographics.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "quote_token",
+     "idempotency_key"
+    ],
+    "properties": {
+     "quote_token": {
+      "type": "string",
+      "description": "From stacklens_quote_technographics."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "description": "Any string you generate per intended purchase. Reuse it to retry safely."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_explain_detector_rules",
+   "description": "Returns the closed vocabularies you need before creating ANY standing rule: the rule grammar, the filter field names (which differ per data source), AND the change types a signal can fire on. A signal is the OTHER kind of rule, which reads what we already measured instead of document text. CALL IT FIRST: an unknown condition type, filter field or signal id is refused, not ignored, and the choice between the two kinds is the first decision to make. For a detector rule it gives every condition type, its fields, and a worked example. There is no regular-expression condition and no free-text field. The grammar covers words, AND/OR/NOT, proximity, punctuation adjacency, and restricting to part of the posting. Free. Not for finding companies that already use a product: stacklens_companies_using_product answers that from data we hold.\n\nReturns: `grammar` is the rule shape: `nodes` (every condition type), `rules`, `catalogue_watches` and a `worked_example`. `filter_fields_by_source` lists the columns `filters` takes for each data source. `accuracy` names `verification_context`, the field that tells the AI check which side of a deal counts.\n\nNext: stacklens_preview_detector_rule, stacklens_create_detector.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "stacklens_list_detectors",
+   "description": "Lists the detectors this key's user may see, with their status. Start here for a detector's `id`: every other detector tool takes it. A detector is a standing rule of your own that runs continuously over our document corpora (job postings, EU and US public tenders, US federal cloud authorization events, documents on companies' public trust centers) and reports what it finds. Note the `scanning` field: a detector can be active and not yet scanning, because its rule reaches the scanner through a projection. If it is false, the detector was just created and has not started looking yet. Use stacklens_get_detections to read what one has found. `paused_because` says WHY a detector is stopped. `insufficient_credits` means the wallet could not pay for its findings, not that anyone paused it: top up, then resume it with stacklens_manage_detectors. `archive_complete` means a backfill detector read everything we hold and switched itself off: there is nothing to fix, and resuming it will not find more unless you also switch on the live mode. `limit_reached` means it released as many findings as its `total_cap` allows and stopped itself: raise or remove the cap with stacklens_manage_detectors `set_cap`, then resume it. `plan_limit` means the organisation has more active detectors than its plan allows: pause another one or upgrade the plan, then resume it. `project_archived` means its project was archived: restoring the project switches it back on (if the plan has room). `paused_by_user` means a person paused it. `null` means it is not paused. Each detector carries `next` and `actions` (its findings, companies and progress, and on an active one the pause). Not for the findings themselves (stacklens_get_detections) or how far a scan got (stacklens_detector_progress). Free.\n\nReturns: `data` rows are detectors: `id` (the `detector_id` every detector tool takes), `name`, `status`, `scanning`, `paused_because`, `data_sources`, `rule`, `filters` and the caps: `daily_cap` (its own ceiling of findings per day), `inherited_cap` (the ceiling set for the organisation or its author), `effective_cap` (the smaller of the two, the one applied) and `total_cap`. `null` means no ceiling. `total` is the number of detectors.\n\nNext: stacklens_get_detections, stacklens_detector_progress, stacklens_manage_detectors.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "stacklens_detector_scope",
+   "description": "How many documents a detector would even LOOK AT with these filters, before you create it. Free. The pair to stacklens_preview_detector_rule, and it answers the other half: preview says what your RULE catches, this says how much there is to catch it in. A rule that matches everything over 400 documents and one that matches almost nothing over 20 million look the same in a preview. Returns `rows` (the documents it would read), `surface_rows` (the whole source) and `selectivity`. `rows_are` says whether the number is an `estimate` (you narrowed) or `measured` (you did not). Call this BEFORE creating a detector, together with the preview. Not for what the rule matches: that is stacklens_preview_detector_rule.\n\nReturns: `rows` is the number of documents the detector would read, `surface_rows` the whole source and `selectivity` the share. `rows_are` says whether `rows` is an `estimate` or `measured`. `filterable` lists the columns `filters` takes for this source, `ignored_filters` the ones you sent that it does not apply.\n\nNext: stacklens_preview_detector_rule, stacklens_create_detector.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "data_source": {
+      "type": "string",
+      "enum": [
+       "job_postings",
+       "procurement",
+       "procurement_us",
+       "fedramp",
+       "trust_centers"
+      ],
+      "default": "job_postings",
+      "description": "Which documents to size: `job_postings` (default), `procurement`, `procurement_us`, `fedramp` or `trust_centers`, the same names `data_sources` takes in stacklens_create_detector."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Keyed by column. ⚠️ Column names come from the RESPONSE, not from guesswork: call with an empty body first and read `filterable`, because they differ per data source and the country column is `country_en`, not `country`. A column that is not there is IGNORED rather than refused (a new one may appear after any nightly pass), and the reply lists what it ignored in `ignored_filters`. Shape: {\"country_en\": [\"Germany\"], \"is_remote\": true, \"posted_date\": {\"within_days\": 30}}."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Optional: count only what the companies of one of YOUR company lists would give. The answer then carries `scope` (companies and their postings) and `rows` for those companies: an estimate for job postings, `unknown` with a reason for every other source."
+     },
+     "scope_table_id": {
+      "type": "string",
+      "description": "Optional, instead of `company_list_id`: the same count for a saved table."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_preview_detector_rule",
+   "description": "Runs a DRAFT rule against real documents and shows what it would catch (snippets and counts) WITHOUT creating a detector, occupying a plan slot or spending a credit. Do this before stacklens_create_detector, and again after every change to the rule. A rule that looks obviously right catches the wrong side of the transaction more often than not: the phrase you searched for appears in vendors selling the thing, in auditors, and in candidate requirement lists. Reading five snippets here costs nothing and saves a detector you would otherwise have to archive. Rate-limited to 6 per minute because each call is a real scan. It tells you WHAT matched, not whether the company is your customer. That is stacklens_detector_companies, once the detector exists. Free. Not for a detector that already exists: read its findings with stacklens_get_detections.\n\nPass `scope_table_id` and `filters` too and you also get a COST ESTIMATE before you create anything: `estimate[].documents` applies the measured hit rate to the real population, and `cost.estimated_credits_max` multiplies it by your per-detection rate. That figure is an UPPER BOUND (`credits_are`): it counts matching documents, while charging is per released finding after dedupe, `min_mentions` and model verification.\n\nReturns: `results` has one row per data source: `hits` (documents that matched), `examples` (the matched text in its context) and `scanned`. `estimate` gives, per source, the `documents` it would find out of the `population`. `cost` gives `credits_per_detection` and `estimated_credits_max`, an upper bound.\n\nNext: stacklens_create_detector.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "rule"
+    ],
+    "properties": {
+     "rule": {
+      "type": "object",
+      "description": "The draft, in the grammar from stacklens_explain_detector_rules. Validated exactly as creation validates it: what passes here will pass there."
+     },
+     "data_sources": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "job_postings",
+        "procurement",
+        "procurement_us",
+        "fedramp",
+        "trust_centers"
+       ]
+      },
+      "description": "Default `[\"job_postings\"]`. Each source is scanned and answered separately."
+     },
+     "scope_table_id": {
+      "type": "string",
+      "description": "Preview INSIDE a saved table, exactly as `scope_table_id` will behave once the detector exists. Pass it whenever you intend to scope the detector: without it you are previewing a DIFFERENT configuration from the one you are about to create. Measured on the live corpus, one rule hit 1.37% of postings corpus-wide and 2.38% inside a 150-company table. A table small enough to read whole returns `documents_are: \"exact\"` instead of an estimate."
+     },
+     "filters": {
+      "type": "object",
+      "description": "The same `filters` you will pass to stacklens_create_detector, applied by the same predicate the scanner uses. KEYED BY DATA SOURCE, because a filter belongs to a source: {\"job_postings\": {\"country_en\": [\"Germany\"]}}. A flat object is accepted and attributed to the first source. Column names come from stacklens_detector_scope: they differ per source and the country column is `country_en`, not `country`. An unknown column is REFUSED with the source's column names. An unknown VALUE matches nothing, so check `filtered_out` in the reply before believing a zero."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Preview INSIDE one of your company lists, exactly as `company_list_id` will behave once the detector exists. Either this or `scope_table_id`."
+     },
+     "winner_list_id": {
+      "type": "string",
+      "description": "Procurement only. Accepted so the preview checks what creation will check, but it cannot be APPLIED here (the preview reads tenders without their winners), so each procurement estimate comes back `unknown` with that reason. The snippets are still what the rule catches."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_create_detector",
+   "description": "Creates a standing detector that continuously scans documents (job postings by default, or tenders, cloud authorization events and trust center documents, see `data_sources`) for a signal YOU define, and returns the new detector: its `id` (every other detector tool takes it), `status`, `scanning` and `caps`. Use this when the user wants to watch for something our catalogue does not already track: a migration, a procurement, a phrase in a job ad. If they instead want companies already known to use a product, prefer stacklens_companies_using_product, which answers immediately from data we already hold. A detector reports what arrives from now on (and, with run_mode backfill, what is already there). ⚠️ THE CALL IS FREE, WHAT IT CREATES IS NOT: every finding this detector releases costs one credit, charged later and without any tool call of yours, so a broad rule spends money while you are not looking. Pass `daily_cap` (and `total_cap` for a trial) in THIS call (they apply before the first scan) and pause it with stacklens_manage_detectors once you have enough findings to judge quality. CALL stacklens_explain_detector_rules FIRST for the rule grammar. A refusal names the exact condition that failed, so fix that condition rather than rewriting the rule. Free to create.\n\nReturns: `data` is the new detector: `id` (the `detector_id` every other detector tool takes), `status`, `scanning`, `rule`, `filters` and the caps as applied: `daily_cap`, `effective_cap` (the ceiling in force) and `total_cap`.\n\nNext: stacklens_detector_progress, stacklens_get_detections.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "verification_context": {
+      "type": "string",
+      "description": "One or two sentences telling the verifier what does NOT count, in contrast form. This is the strongest accuracy lever there is: measured on 29 live misses, a definition without negations scored 18/29 and a contrastive instruction scored 29/29 on the same model. Name the look-alikes you do not want (vendors who SELL the thing, auditors, job ads listing it as a candidate requirement), not just what you do want. It changes the VERDICT, not the bill: a finding the verifier declines is still released, delivered and charged, and `ai_check.status` is how you filter it out afterwards."
+     },
+     "daily_cap": {
+      "type": "integer",
+      "description": "Optional daily ceiling on findings, applied BEFORE the detector starts scanning, so there is no window in which it spends unbounded. A broad rule on a live source can produce thousands of findings in a day, and each one costs. The value is clamped to your organisation's own ceiling and the CLAMPED number is what comes back, so read the reply rather than assuming yours was taken. Omit for no cap."
+     },
+     "total_cap": {
+      "type": "integer",
+      "description": "Optional TOTAL ceiling on findings (stop after N), applied BEFORE the detector starts scanning. Use it to see whether a rule finds anything without letting it spend past N credits. When it is reached the detector switches itself off (`paused_because: \"limit_reached\"`). Matches beyond it are kept and neither released nor charged until you raise it with stacklens_manage_detectors. Not clamped. Omit for none."
+     },
+     "scope_table_id": {
+      "type": "string",
+      "description": "Optional, and it is THE answer to firmographic precision. The rule grammar can say what the text must contain. It cannot say 'only companies of 50-500 employees in SaaS'. So build that list first: stacklens_search_companies with the size and industry you want, save it as a table, then point the detector at the table with this field. The detector then only ever fires inside your ICP. Without it, a rule tuned to perfect language still returns staffing agencies and 30,000-person enterprises, because nothing in the rule can exclude them. Get ids from stacklens_list_tables."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Optional: watch only YOUR accounts. A company list is your own names or domains, matched to our companies (create one with stacklens_manage_company_lists). The detector then reports only documents whose company (the employer of a posting, the buyer of a tender) is in the list. Either this or `scope_table_id`, not both."
+     },
+     "company_filters": {
+      "type": "object",
+      "description": "Optional, instead of `scope_table_id` / `company_list_id`: watch only companies that match company-search filters, kept live (re-matched every 6 hours). Shape `{dimensions: {<filter>: value}}`. Filters: `country`, `industry`, `city` (multi), `employees`, `vacancies`, `techCount`, `revenue` (range), `hasRevenue`, `hasGithub` (bool), e.g. `{dimensions: {country: {kind: \"multi\", values: [\"Germany\"]}, employees: {kind: \"range\", min: 50}}}`. At most 100,000 matching companies. Wider is refused with the count. Not applied by stacklens_preview_detector_rule."
+     },
+     "winner_list_id": {
+      "type": "string",
+      "description": "Optional, procurement sources only: report a tender only when one of its WINNERS is in this company list («where did my competitors win»). Refused with a named reason until every procurement scanner reports that it understands winners. Scope by buyer with `company_list_id` meanwhile."
+     },
+     "companies": {
+      "type": "array",
+      "items": {},
+      "description": "Optional: create the company list AND the detector in one call, instead of stacklens_manage_company_lists first. Same row shape as that tool's `rows`: strings, or objects: any of input, website, linkedin, email, name, slug (at least one non-empty), plus, optionally, the hints country, city, employees, industry, which narrow a `name` match to one company. Hints never match on their own. Up to 10000. Over that, use stacklens_manage_company_lists to build the list in chunks and pass its id as `company_list_id` instead. Either this or `company_list_id`, not both, and never together with `scope_table_id`: a detector is scoped to one set of companies, and this is refused before any list is created, not after."
+     },
+     "companies_name_match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "case_insensitive",
+       "normalized"
+      ],
+      "description": "For `companies`: how NAME rows match. Default `normalized`."
+     },
+     "winner_companies": {
+      "type": "array",
+      "items": {},
+      "description": "Optional, procurement sources only: the winner list's rows, created together with the detector, with the same shape and cap as `companies`. Either this or `winner_list_id`, not both."
+     },
+     "winner_companies_name_match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "case_insensitive",
+       "normalized"
+      ],
+      "description": "For `winner_companies`: how NAME rows match. Default `normalized`."
+     },
+     "client_id": {
+      "type": "string",
+      "description": "Only matters with `companies`/`winner_companies`: your idempotency key for the list(s) created alongside the detector. A retry with the same value does not create a second list: reuse it after a partial failure (the detector refused, the list did not) instead of resending the rows."
+     },
+     "data_sources": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "job_postings",
+        "procurement",
+        "procurement_us",
+        "fedramp",
+        "trust_centers"
+       ]
+      },
+      "description": "Which corpus to scan. Default `[\"job_postings\"]`. `procurement` scans EU tender notices and `procurement_us` US federal contract opportunities, with deadlines attached. `fedramp` scans dated events of the US federal cloud authorization registry, and its company is the PROVIDER of that service. `trust_centers` scans the documents companies publish on their own public trust centers and, through `list_origin` (`trust_center` and/or `page`), the subprocessor pages on company websites. Its company is the PUBLISHER, never a vendor it names. A trust center document returns facts only (`context` is null), a page a short excerpt. The filter fields differ per source (stacklens_explain_detector_rules returns every set). Any combination may be given together."
+     },
+     "name": {
+      "type": "string",
+      "description": "What this detector is for, in the user's words. 1–120 characters."
+     },
+     "run_mode": {
+      "type": "string",
+      "enum": [
+       "backfill",
+       "live",
+       "both"
+      ],
+      "description": "backfill = search the postings we already have, live = watch what arrives from now on, both = do both. Ask the user if they have not said: 'live' silently returns nothing for a while, which reads like a broken detector."
+     },
+     "rule": {
+      "type": "object",
+      "description": "The rule, in the grammar from stacklens_explain_detector_rules. Shape: {\"version\":1,\"root\":{…}}."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Optional narrowing of which documents to scan, KEYED BY DATA SOURCE like stacklens_preview_detector_rule: {\"job_postings\": {\"country_en\": [\"United States\"]}}. Field names per source come from stacklens_explain_detector_rules. Filters cut the corpus by roughly 4x, not by orders of magnitude. Use them to match the user's market, not to make it faster."
+     }
+    },
+    "required": [
+     "name",
+     "run_mode",
+     "rule"
+    ]
+   }
+  },
+  {
+   "name": "stacklens_create_catalogue_watch",
+   "description": "Creates a SIGNAL, a standing rule over the catalog, and returns it. This is the other kind of rule: a detector reads the TEXT of documents (job postings, tenders, cloud authorization events, trust center documents), a signal reads what we have already measured about (company x product) pairs and fires when it CHANGES: a product appearing in a stack, climbing into the top N, being dropped, being displaced by a rival, spiking in mentions. Prefer it whenever the thing the user cares about is already in our catalogue: it needs no rule grammar, cannot be fooled by wording, and covers products no phrase would match reliably. Prefer stacklens_create_detector when the thing is a phrase nobody has catalogued, and stacklens_companies_using_product when they want who uses it TODAY rather than who changes from now on. ⚠️ THE CALL IS FREE, WHAT IT CREATES IS NOT: every finding costs one credit, charged later and without any tool call of yours. Set `daily_cap` here, not afterwards. «A product appears at a company» is the signal `{\"id\": \"detected\"}`, with no parameters, e.g. `{\"name\": \"New HubSpot CRM users\", \"run_mode\": \"live\", \"terms\": [\"software:hubspot-crm\"], \"signals\": [{\"id\": \"detected\"}], \"daily_cap\": 20}`. The other ids and their parameters come from stacklens_explain_detector_rules. An unknown id is refused, and every parameter of every signal you name must be sent. The `id` it returns is a detector id: pass it as `detector_id` to stacklens_get_detections and to stacklens_manage_webhooks `create`.\n\nReturns: `data` is the new signal: `id` (pass it as `detector_id` to stacklens_detector_progress and stacklens_get_detections), `name`, `status`, `run_mode`, `filters` (the company segment it watches), `daily_cap`, `effective_cap` (the cap that applies) and `created_at`.\n\nNext: stacklens_detector_progress, stacklens_get_detections.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "Shown in the rail and in every notification."
+     },
+     "run_mode": {
+      "type": "string",
+      "enum": [
+       "live",
+       "backfill",
+       "both"
+      ],
+      "description": "`live` reports changes from today. `backfill` also reports what is already true of the pairs you watch. Useful once, expensive if you forget it costs a credit each. `both` does the archive and then keeps going."
+     },
+     "terms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "WHAT to watch: catalogue keys like `software:snowflake` or `technology:6090`, the type with the product's slug or id. Get them from stacklens_find_product. Must not be empty: a signal with no subject never fires. `vendor:<slug>` is accepted too (`vendor:hubspot`): it watches the vendor itself where a company's DNS records name it, so pair it with the DNS signals `domain_verified`, `verification_appeared` and `verification_disappeared`. To watch everything a vendor makes, send each product's `software:` or `technology:` key: stacklens_vendor_products lists them."
+     },
+     "signals": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "WHICH changes to report: `[{\"id\": \"rank_top_n\", \"top_n\": 10}]`. Ids and the full parameter list come from stacklens_explain_detector_rules. Every parameter must be present: an omitted one is refused rather than defaulted, because this object spends money and 'I did not decide' must not become a decision."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Optional narrowing of WHICH COMPANIES count, keyed by source: {\"tech_signals\": {\"country\": [\"France\", \"Germany\"], \"min_employees\": 50}}. The fields: `country` (full English names, the words of stacklens_catalog_vocabulary `what: \"locations\"`; a two-letter code such as `FR` is read as that name), `industry`, `min_employees`, `max_employees`, `raised_round` (true: raised a funding round) with `raised_within_days`. Any other field is refused by name. Without it the signal spans the whole corpus, which is the expensive default. `tech_signals` is the only source key a signal reads, and the same fields sent without it are read the same."
+     },
+     "verification_context": {
+      "type": "string",
+      "description": "One or two sentences telling the verifier what does NOT count. It matters here as much as for a detector: our own scanner matched LETTERS to build these numbers, so a signal on `Go` sees the board game and a signal on `Kong` sees the dog-toy brand. Name the look-alikes you do not want. It changes the VERDICT, not the bill: a finding the verifier declines is still released and charged, and `ai_check.status` is how you filter it out afterwards."
+     },
+     "daily_cap": {
+      "type": "integer",
+      "description": "Daily ceiling on findings, applied BEFORE the signal starts, so there is no window in which it spends unbounded. Clamped to your organisation's ceiling, and the CLAMPED number comes back, so read the reply rather than assuming yours was taken."
+     },
+     "scope_table_id": {
+      "type": "string",
+      "description": "Narrow the signal to ONE saved table: it then only reports companies that are in it. This is the cheapest way to make a broad product signal specific: a table of your ICP costs nothing to reuse, and a signal scoped to it cannot spend on companies you were never going to sell to. Not the same as `filters`: filters describe a SEGMENT (country, industry, size, funding), this names an exact list you already built."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Narrow the signal to YOUR accounts: one of your company lists (your own names or domains, matched to our companies, create one with stacklens_manage_company_lists). It then only reports companies in the list. Either this or `scope_table_id`, not both. A signal has no tender winners, so `winner_list_id` does not apply here."
+     },
+     "companies": {
+      "type": "array",
+      "items": {},
+      "description": "Optional: create the company list AND the signal in one call, instead of stacklens_manage_company_lists first. Same row shape as that tool's `rows`: strings, or objects: any of input, website, linkedin, email, name, slug (at least one non-empty), plus, optionally, the hints country, city, employees, industry, which narrow a `name` match to one company. Hints never match on their own. Up to 10000. Over that, use stacklens_manage_company_lists to build the list in chunks and pass its id as `company_list_id` instead. Either this or `company_list_id`, not both, and never together with `scope_table_id`: a signal is scoped to one set of companies, and this is refused before any list is created, not after. A signal has no tender winners, so there is no `winner_companies` here."
+     },
+     "companies_name_match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "case_insensitive",
+       "normalized"
+      ],
+      "description": "For `companies`: how NAME rows match. Default `normalized`."
+     },
+     "client_id": {
+      "type": "string",
+      "description": "Only matters with `companies`: your idempotency key for the list created alongside the signal. A retry with the same value does not create a second list."
+     }
+    },
+    "required": [
+     "name",
+     "run_mode",
+     "terms",
+     "signals"
+    ]
+   }
+  },
+  {
+   "name": "stacklens_get_detections",
+   "description": "Returns what one detector has found, newest first. Each detection carries the sentence it came from, which section of the document it sat in, the company (name, domain and the slug you pass to stacklens_get_company) and a link to the source document, so you can judge whether it is a real signal instead of trusting a label. A source we serve as facts only (`trust_centers`) carries no sentence: its `context` is null and the document title, type and link are the evidence. `source` says which kind of document it was: a job posting, a public tender, a cloud authorization event, a trust center document or a company's subprocessor page. Pass `since` (ISO 8601) to fetch only what is new since you last looked: that is the right way to poll. To walk the WHOLE history instead, page BACKWARD: echo the reply's `next_cursor` into `cursor`, and stop when it comes back null. 500 per page is a cap, not a horizon. Before you page 4,000 findings just to score a detector, note that `stacklens_detector_filter_values` with `column: \"llm_status\", view: \"findings\"` returns the verified/declined counts in ONE call. An empty list means this detector has found nothing YET: check `scanning` via stacklens_list_detectors before telling the user there is nothing to find. Each finding also carries `document.published_at` and `document.deadline` (the SOURCE document's own dates, not ours), and `published_from`/`published_to`/`deadline_from`/`deadline_to` filter on them server-side. Reach for those rather than `since` when the question is \"what is FRESH\" or \"what can I still bid on\". `total` is how many findings match your QUERY (the `since` window, the `llm_status` filter and the date windows if you set them), and it does NOT shrink as you page, because the cursor is a position rather than a condition. `returned` is the length of this page. Free.\n\nReturns: `data` rows are findings, newest first, with `detection_id` (for stacklens_review_detection), `matched_text`, `context` (the sentence), `found_in`, `source`, `detected_at`, `ai_check` (its `status`, `comment` and `manual`), `company` (`id` is the company slug, `name`, `domain`, `matched`) and `document` (`title`, `url`, `published_at`). `total` counts them all, `next_cursor` continues the walk.\n\nNext: stacklens_review_detection, stacklens_detector_companies, stacklens_export_detections.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "detector_id": {
+      "type": "string",
+      "description": "The detector's id, from stacklens_list_detectors."
+     },
+     "since": {
+      "type": "string",
+      "description": "ISO 8601 timestamp. Only detections after it are returned."
+     },
+     "cursor": {
+      "type": "string",
+      "description": "Backward cursor for a FULL walk: pass back the `next_cursor` string from the previous reply, unchanged. It is `<ISO-8601>@<id>` rather than a bare timestamp because up to 15 findings can share one timestamp, and a timestamp alone would silently drop the rest of that group at a page boundary."
+     },
+     "llm_status": {
+      "type": "string",
+      "enum": [
+       "verified",
+       "declined",
+       "unclear",
+       "pending"
+      ],
+      "description": "Only findings with this verdict, filtered SERVER-side. Pulling every page to keep the `declined` ones is the workaround this replaces."
+     },
+     "published_from": {
+      "type": "string",
+      "description": "`YYYY-MM-DD`. Only findings whose DOCUMENT was published on or after this date. This is NOT `since`, and the difference is large: `since` is when WE reached the document, and measured over readable findings on 2026-09-04 the gap is 217 days at the median for job postings, 543 for EU tenders and THIRTEEN YEARS for US notices, whose oldest document is from 2002. Filtering on freshness means this parameter."
+     },
+     "published_to": {
+      "type": "string",
+      "description": "`YYYY-MM-DD`. The other end of the same window."
+     },
+     "deadline_from": {
+      "type": "string",
+      "description": "`YYYY-MM-DD`. Only findings whose bid submission deadline falls on or after this date. Pass today for tenders that can still be bid on. Procurement only: a job posting, a cloud authorization event or a trust center document has no deadline and is excluded by this filter."
+     },
+     "deadline_to": {
+      "type": "string",
+      "description": "`YYYY-MM-DD`. The other end of the deadline window."
+     },
+     "company_role": {
+      "type": "string",
+      "enum": [
+       "employer",
+       "buyer",
+       "winner",
+       "company"
+      ],
+      "description": "Only findings where the company is this to the document: the `employer` of a posting, the `buyer` of a tender, the tender's `winner` (winner-scoped detectors), or plain `company` (signals, the provider of a cloud service in a `fedramp` event, and the company whose trust center published a `trust_centers` document or whose website carries a `subprocessor_pages` page or a `cmp_configs` cookie declaration). One company stays ONE company across roles: this filters findings, it does not split companies."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Column filters keyed by the findings grid's column ids, the same the app filters by, e.g. {\"llm_status\": \"verified\", \"company_name\": [\"Acme\"], \"detected_at\": \"2026-11-01..\"}. A list column takes a value or an array, `<column>_not` and `<column>_empty`. The app's camelCase ids (`llmStatus`) work too. Number and date columns take `min..max`. Values of a column: stacklens_detector_filter_values. Not with `since` or `cursor`."
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "detected_at",
+       "detected_name",
+       "company_name",
+       "source_id",
+       "document_title",
+       "document_date",
+       "document_deadline",
+       "node_id",
+       "llm_status",
+       "section",
+       "scan_lane"
+      ],
+      "description": "A column to order by (column mode). Default `detected_at`."
+     },
+     "dir": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "description": "Direction of `sort`. Default desc."
+     },
+     "page": {
+      "type": "integer",
+      "description": "Column mode page, 1-based."
+     },
+     "page_size": {
+      "type": "integer",
+      "maximum": 500,
+      "description": "Rows per page: up to 500 in the feed (default 100), up to 100 in column mode (default 50)."
+     }
+    },
+    "required": [
+     "detector_id"
+    ]
+   }
+  },
+  {
+   "name": "stacklens_list_tables",
+   "description": "Lists the CUSTOMER'S OWN saved tables (the lists of companies they built in the app) with names and row counts. This is the only way to obtain a table id for stacklens_read_table. A table whose rows come from a filter rather than a stored selection is reported with `kind: \"view\"`: it has no stored rows and cannot be read row-by-row. Free. Not for the company lists you uploaded to be matched (stacklens_list_company_lists) or for a table's rows (stacklens_read_table). Returns: `data[]`, one table per row: `id` (the `table_id` other tools take), `name`, `kind` (`table` or `view`), `member_count`, `project_id` and `archived`, plus `total`.\n\nNext: stacklens_read_table, stacklens_manage_tables.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "include_archived": {
+      "type": "boolean",
+      "description": "Include archived tables. Default false. Archiving hides a table from this list, and this list is the only way to get a table id, so without this flag an archived table cannot be found again, let alone restored."
+     },
+     "project_id": {
+      "type": "string",
+      "description": "Only tables in this project. Projects are how the customer GROUPS their tables in the app, so without it a busy account hands you every table it has ever made."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_read_table",
+   "description": "Returns the companies in ONE saved table as full records. Use this to answer anything about \"my list\", \"my targets\", \"the table I made\": stacklens_search_companies searches everything we know, this reads what the customer chose. Get the id from stacklens_list_tables. A view is refused by name with the reason: it stores no rows. Free. Do NOT page through it to hand a person a file: stacklens_export_rows with `source: unlocked` and `args.table_id` makes one. Returns: `data[]`, one company per row as the public company record (`company_slug`, `name`, `website`, `hq_country`, `industry`, `employee_count` and the rest), `total` (companies in the table), `table` (its name), `as_of`, and `has_more` with `next` for the following page.\n\nNext: stacklens_get_company, stacklens_export_rows.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "table_id": {
+      "type": "string",
+      "description": "From stacklens_list_tables."
+     },
+     "page": {
+      "type": "integer",
+      "description": "1-based. Default 1."
+     },
+     "page_size": {
+      "type": "integer",
+      "description": "Up to 100. Default 50."
+     }
+    },
+    "required": [
+     "table_id"
+    ]
+   }
+  },
+  {
+   "name": "stacklens_detector_companies",
+   "description": "The detector's findings rolled up BY COMPANY, with the firmographics you need to decide whether a hit is even your customer: industry, employee count, revenue, last funding round and its size, HQ country, how many vacancies they run. This is how a signal becomes a lead. stacklens_get_detections answers 'what was said, where'. This answers 'which companies, and are they yours'. Filter and sort right here rather than fetching companies one at a time: a rule can be tuned until its wording is perfect and still return staffing agencies and 30,000-person enterprises, because the rule grammar has NO firmographic condition. Free.\n\n⚠️ ROWS INCLUDE FINDINGS THE VERIFIER DECLINED. `findings` counts every match, while `applies` counts only the ones the AI check CONFIRMED, and on a live detector the gap is most of the list. Measured: 2,120 companies, of which 533 have any confirmed finding and 1,587 have none. A declined row looks exactly like a confirmed one here, so an unfiltered list hands a rep companies the platform itself rejected, including the audit firms a rule was written to exclude. To keep only confirmed companies pass `filters: {\"applies\": \"1..\"}`. To rank by how reliable each company is, sort by `applies_share`. Both are ordinary columns here: you do NOT need to pull raw detections and cross-reference them yourself.\n\nA row with `company_name: null` and `company_slug: null` is not a company: it collects the findings whose source document names no buyer or employer (many archived US notices do not).\n\nEach row carries `next` (the company card, open it with stacklens_get_company) and `actions.detections` (this detector's findings at that company). Page with `page` until `has_more` is false. Not for the raw events: stacklens_get_detections.\n\nReturns: `data` rows are companies with findings: `company_slug` (the id other tools take), `company_name`, `findings` (how many), `applies` (how many the AI check confirmed), `last_detected_at`, `industry`, `hq_country`, `employee_count` and `website`. `total`, `has_more` and `next` page through the rest.\n\nNext: stacklens_get_company, stacklens_export_detections.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "detector_id"
+    ],
+    "properties": {
+     "detector_id": {
+      "type": "string",
+      "description": "The UUID from stacklens_list_detectors."
+     },
+     "page": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based. Default 1."
+     },
+     "page_size": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-100. Default 50.",
+      "maximum": 100
+     },
+     "sort": {
+      "type": "string",
+      "description": "A column id: findings, applies, applies_share, employee_count, revenue, funding_amount, last_detected, vacancy_count, industry, hq_country… The field names of a row work too (revenue_usd_billions, last_detected_at). An unknown one is REFUSED and the answer names the set."
+     },
+     "dir": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "description": "Order of `sort`: `desc` (default) puts the largest value first, `asc` the smallest."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Column filters, e.g. {\"industry\": \"Software Development\", \"employee_count\": \"50..500\", \"hq_country\": \"United Kingdom\"}. Countries are FULL NAMES here, the same word stacklens_search_companies takes, so a value carries between the two. To see which values a column actually holds for THIS detector, call stacklens_detector_filter_values. Ranges are `min..max` and either bound may be empty (`50..` is 50 and up). A bound that is not a number is refused. A list column takes one value or an array (any of them), `<column>_not` (\"is none of\", keeps companies with no value) and `<column>_empty` (`1` is empty, `0` is not empty), e.g. {\"industry_not\": \"Staffing and Recruiting\"}. THIS is where you enforce an ICP the rule cannot express."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_company_filter_values",
+   "description": "Which VALUES exist in a company filter UNDER your current query. **Use this to pick your next filter instead of guessing it.** stacklens_search_companies narrows by industry, country, city and more. This tells you what is actually THERE once your other filters are applied, with a count beside each value. Not the same as the global catalogue: narrow to Germany and 100–500 employees and a global list will offer you industries that return zero. The requested column's own filter is dropped from the count, so the list can still widen your choice rather than echoing it back. Free. Not for the users of a product: `uses` and `not_uses` are refused here. For the companies that use a product, take stacklens_adopter_filter_values.\n\nReturns: `column` names the filter, `data` rows are `value` with `count`, the number of companies with that value under your other filters, and `total` is how many values there are. `truncated: true` means only the top values came back.\n\nNext: stacklens_search_companies.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "column"
+    ],
+    "properties": {
+     "column": {
+      "type": "string",
+      "description": "Which filter to enumerate: industry, country, city. Unknown is REFUSED and the answer names the set."
+     },
+     "q": {
+      "type": "string",
+      "description": "The same search text as stacklens_search_companies. Not with `uses` or `not_uses` in `filters`."
+     },
+     "value_q": {
+      "type": "string",
+      "description": "Search inside the VALUES themselves (`ber` → Berlin). When a reply comes back with `truncated: true` the distribution hit its 1,000-value cap (German cities do), and this is the way past it. Note the counts then reflect your filters but NOT `q`. The reply says which, in `scope`."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Your other active filters, same names as stacklens_search_companies, e.g. {\"country\": \"Germany\", \"employees_min\": 100}. Counts are computed under them."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "Count only among the companies of ONE of your enrichment lists, as stacklens_search_companies does. Not with `uses` or `not_uses` in `filters`."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_detector_filter_values",
+   "description": "Which VALUES actually occur in this detector's results, so you can filter without guessing. stacklens_detector_companies lets you filter by industry, country, size and more. This tells you what is IN those columns for THIS detector (measured on a live one: 74 distinct industries and 41 countries), not values anyone guesses. Values come back with counts and are computed UNDER your other filters, so you can see what narrowing would leave. `view` picks which result set: `companies` (the rollup, the one you want when qualifying accounts) or `findings` (the event feed). Returns `{column, data: [{value, count}], total, truncated}`. `count` is companies in the companies view and findings in the findings view. Not for range columns (employee_count, revenue, findings): filter those by bounds in stacklens_detector_companies. Free.\n\nReturns: `data` lists the values of `column` among this detector's companies, each `value` with its `count` of companies. `total` is the number of values, `truncated` says the list was cut.\n\nNext: stacklens_detector_companies, stacklens_get_detections.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "detector_id",
+     "column"
+    ],
+    "properties": {
+     "detector_id": {
+      "type": "string",
+      "description": "The UUID from stacklens_list_detectors."
+     },
+     "column": {
+      "type": "string",
+      "description": "Which column to enumerate. With `view: \"companies\"`: industry, hq_country, hq_city, company_name, funding_stage, source_id. With `view: \"findings\"`: `llm_status`, detected_name, node_id, company_name, document_title, document_section, data_source. `column: \"llm_status\", view: \"findings\"` is how you AUDIT a detector: it returns verified/declined/unclear counts in one call, so a 4,000-finding detector does not have to be paged to learn its accuracy. An unknown column is REFUSED and the answer names the set, because an empty list would read as a statement about your data rather than about your spelling."
+     },
+     "view": {
+      "type": "string",
+      "enum": [
+       "companies",
+       "findings"
+      ],
+      "description": "Default `companies`. Changes what the counts MEAN: companies vs findings."
+     },
+     "q": {
+      "type": "string",
+      "description": "Search inside the value list."
+     },
+     "filters": {
+      "type": "object",
+      "description": "Your other active filters, same shape as stacklens_detector_companies. The requested column's own filter is dropped. Otherwise the list would only ever offer back what you already picked."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_detector_progress",
+   "description": "How far this detector has read the archive, per source. Call this before you conclude a rule does not work. A new detector answers with an empty list in two completely different situations (the rule matches nothing, and the archive has not been read yet), and the findings endpoint cannot tell them apart, so an empty answer has made agents discard correct rules. Read `state` per source first: `scanning` (wait, call again later), `complete` (all read, found matches: read them with stacklens_get_detections), `complete_no_matches` (all read, nothing found: revise the rule, preview it first with stacklens_preview_detector_rule), `stalled` (no heartbeat for 15 minutes, a scanner problem and not your rule), `not_started` (the rule has not reached the scanner yet). `scanned_fraction` is the share of the id range already scanned, 0…1, named apart from `selectivity` on stacklens_detector_scope, which is 0…1 too and means the OPPOSITE thing (how much the filters narrow the surface: 1.0 there is «not narrowed», 1.0 here is «done»). It is deliberately not a document count, because coverage is stored as sparse id intervals and summing them reports more documents than the corpus holds. `total: null` means that source has not been measured yet. It does NOT mean the source is empty. Free. Not for the findings themselves: stacklens_get_detections.\n\nReturns: `run_mode` and `sources`, one row per data source: `scanned_fraction` (0 to 1, how much of the source the scan has passed), `total` documents in the source (`null` while not measured), `held` (findings held back, not released yet), `found` (findings so far), `state` and `scan_last_beat_at` (when the scanner last reported).\n\nNext: stacklens_get_detections, stacklens_detector_companies, stacklens_preview_detector_rule.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "detector_id"
+    ],
+    "properties": {
+     "detector_id": {
+      "type": "string",
+      "description": "The UUID from stacklens_list_detectors."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_get_download",
+   "description": "Get a fresh download link for a file you already exported, or list your downloads. The link that stacklens_export_detections, stacklens_export_company_list or stacklens_export_rows returns expires in five minutes. This is the way back to the bytes afterwards. Without `download_id` it lists your downloads, newest first (`scope: \"team\"` for the whole team's), with `download_id`, `filename`, `row_count` and `availability` on each row: call again with one row's `download_id` for its link, and follow `next` for the next page. Listing is free and spends no rows. With `download_id` it answers `url: null` with the reason in `availability` when there is nothing to sign (`evicted` = we cleared the bytes, `no_file` = the row exists but nothing was stored). Three states, because \"no\" to all of them would hide which happened. No credits, but the file's unlocked companies count against the month's delivery quota again (the first time in a month only), and `delivery_quota_exhausted` means no link. A file made in the app answers `download_in_app_only`: the person downloads it from Settings › Downloads. Do NOT call it to make a new file: stacklens_export_rows and stacklens_export_detections do that. Returns: with `download_id`, `data` holds `url` (good for `url_expires_in` seconds), `availability`, `filename`, `format`, `row_count` and `bytes`. Without it, `data[]` holds the downloads and `next` leads to the following page. With `download_id` it checks that the bytes are still there: a file found gone answers `evicted`, and the list says so from then on.\n\nNext: stacklens_export_rows.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "download_id": {
+      "type": "string",
+      "description": "The `download_id` from stacklens_export_detections, stacklens_export_company_list, stacklens_export_rows or the list this tool gives without it. Leave it out to list your downloads."
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "mine",
+       "team"
+      ],
+      "default": "mine",
+      "description": "List only: `mine` = files this key's user made, `team` = every file of the team."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 25,
+      "minimum": 1,
+      "maximum": 100,
+      "description": "List only: rows per page, 1 to 100."
+     },
+     "cursor": {
+      "type": "string",
+      "description": "List only: `next_cursor` from the previous page. Following `next` passes it for you."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_export_detections",
+   "description": "Turns a detector's findings into a CSV, JSON, XLSX, TSV, TXT or Markdown and puts it in the customer's Downloads, the same place the Export button in the app puts it. Returns a download id and a signed link that lives 5 minutes. **Use stacklens_get_detections when YOU want the data**: reading pages is free, unlimited and needs nobody. Use this one when a PERSON needs the file: a file returned to you is a file they never see, and being seen is the whole point. The same filters as the reader, meaning the same thing: an export that ignores the filter you were just looking at is a different report under the same name. Capped at 50,000 rows, and `truncated: true` says so instead of handing over a short file that looks whole. Free. Returns: `data` with `download_id`, `url` (good for `url_expires_in` = 300 seconds), `url_refresh`, `filename`, `format`, `row_count`, `truncated`, `export_limit` and `bytes`. The findings count against the daily row budget: the file holds no more than the day has left, and `stopped_by` (`row_limit` or `row_budget_exhausted`) says which cap cut it.\n\nNext: stacklens_get_download.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "detector_id"
+    ],
+    "properties": {
+     "detector_id": {
+      "type": "string",
+      "description": "The UUID from stacklens_list_detectors."
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "csv",
+       "json",
+       "xlsx",
+       "tsv",
+       "txt",
+       "md"
+      ],
+      "description": "Default `csv`."
+     },
+     "separator": {
+      "type": "string",
+      "description": "CSV only: `,` (default) or `;`. Ask for `;` when the person opens files in a locale where the comma is the decimal mark, otherwise their spreadsheet puts every row in one column."
+     },
+     "llm_status": {
+      "type": "string",
+      "description": "Only findings with this verdict. `not_applicable` means the AI had nothing to weigh: the evidence was read by a machine, not written by a person."
+     },
+     "since": {
+      "type": "string",
+      "description": "Only findings after this ISO-8601 instant."
+     },
+     "before": {
+      "type": "string",
+      "description": "Only findings OLDER than this cursor: the `next_cursor` value from a page of stacklens_get_detections. Use it to export a backlog without the recent rows."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_manage_detectors",
+   "description": "Changes a detector you already created: `pause` it (frees the slot your plan counts and stops the spend), `resume`, `rename`, `revise` (replace the rule), `rescope` (point it at another saved table or company list, or remove a scope. `rescope` must NAME the field it changes, and clearing a scope takes an explicit `null`, e.g. `\"company_list_id\": null`. A `rescope` that names no scope field is refused and never widens anything), or `archive`. Use this when the findings are wrong and you want to narrow the rule (send `verification_context` with the rule when they are the wrong KIND rather than the wrong words), when you want to bound what it may spend per day (`set_cap`), or when you need the slot for a different signal: creating a second detector is refused once the plan's active count is reached, and until this tool existed there was no way back. `revise` is its own request: send the rule alone, without a name. Returns the detector as it is after the change (`status`, `paused_because`, `caps`). Free: you pay for findings, not for changing your mind. Call stacklens_list_detectors first for the id. An archived detector takes only `unarchive` and comes back paused. Any other action on it is refused with that instruction. Not for creating one: stacklens_create_detector.\n\nReturns: `data` is the detector after the change, with the fields of stacklens_list_detectors: `id`, `status`, `scanning`, `paused_because` and the caps `daily_cap`, `effective_cap` and `total_cap`.\n\nNext: stacklens_list_detectors, stacklens_detector_progress.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "action",
+     "detector_id"
+    ],
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "pause",
+       "resume",
+       "rename",
+       "revise",
+       "archive",
+       "set_cap",
+       "rescope",
+       "unarchive"
+      ],
+      "description": "What to do to it."
+     },
+     "detector_id": {
+      "type": "string",
+      "description": "The UUID from stacklens_list_detectors."
+     },
+     "name": {
+      "type": "string",
+      "description": "For `rename`."
+     },
+     "rule": {
+      "type": "object",
+      "description": "For `revise`. Same grammar as creation: call stacklens_explain_detector_rules if you have not already. Replaces the rule outright. It is not a patch."
+     },
+     "terms": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `revise` of a SIGNAL (made by stacklens_create_catalogue_watch), instead of `rule`: what it follows, e.g. `[\"software:snowflake\"]`. Replaces the whole set. Sent without `signals`, it keeps the current signals."
+     },
+     "signals": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "For `revise` of a SIGNAL, instead of `rule`: which changes fire a finding, e.g. `[{\"id\": \"detected\"}]`, ids from stacklens_explain_detector_rules. Sent without `terms`, it keeps what the signal follows."
+     },
+     "verification_context": {
+      "type": "string",
+      "description": "For `revise`, alongside `rule`. THE accuracy lever: change it when the findings are the wrong KIND rather than the wrong words. Omitting it leaves the existing instruction untouched. Sending an empty string erases it."
+     },
+     "filters": {
+      "type": "object",
+      "description": "For `revise`, alongside `rule`: new document filters keyed by data source, the same shape as stacklens_create_detector takes, e.g. {\"job_postings\": {\"country_en\": [\"Germany\"]}}. Omit it to keep the current filters. Column names come from stacklens_detector_scope."
+     },
+     "daily_cap": {
+      "type": "integer",
+      "description": "For `set_cap`. The most findings this detector may release per day, and therefore the most it can spend per day, since each released finding costs one credit. Use it before letting a new rule run unattended. Send `null` to REMOVE the cap. Omitting it is a missing argument, not a removal."
+     },
+     "total_cap": {
+      "type": "integer",
+      "description": "For `set_cap`. The most findings this detector may release over its whole life, so it stops after N. When reached, the detector switches itself off (`paused_because: \"limit_reached\"`) and will not switch on again until you raise this or send `null` to remove it. It then continues where it stopped. May be sent with or instead of `daily_cap`."
+     },
+     "scope_table_id": {
+      "type": "string",
+      "description": "For `rescope`. The saved table this detector should watch, from stacklens_list_tables, or `null` to widen it back to the whole corpus. Un-scoping an ACTIVE detector is refused: it would widen the search to every company we know and charge for findings nobody asked for, so pause it first."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "For `rescope`: the company list this detector should watch (it replaces a table scope), or `null` to remove it. A LIVE detector is refused (pause it, rescope, resume) because a detector scanning while its scope changes reports findings that belong to neither scope."
+     },
+     "company_filters": {
+      "type": "object",
+      "description": "For `rescope`: company-search filters `{dimensions: {...}}` this detector should watch, kept live (re-matched every 6 hours, at most 100,000 companies), replacing a table or list scope, or `null` to remove them. Same pause-first rule as `company_list_id`."
+     },
+     "winner_list_id": {
+      "type": "string",
+      "description": "For `rescope`, procurement detectors only: the list of tender WINNERS to follow, or `null` to remove it. Same pause-first rule as `company_list_id`."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_list_company_lists",
+   "description": "Reads YOUR company lists. Without `list_id` it returns every list of your team with both counts (`rows` you uploaded and `companies` they matched) and the LIVE detectors each one scopes (`used_by`, ids of the ones you can see. `used_by_hidden` counts the live rest: a teammate's private detector never names itself. `used_by_archived` counts archived detectors, which still block deleting the list). With `list_id` it returns that list and a page of its rows: each row's `status` (`matched`, `pending`, `ambiguous`, `rejected`), the companies a matched row resolved to (by slug) and the `candidates` of an ambiguous row: pick one with stacklens_manage_company_lists action `resolve`. Every row also says `key` (the value it was matched by), `fields` (the columns you sent for it) and `needs_check`, the app's 'Check match': we chose the company ourselves and you should look (other candidates exist, or a website list matched this row by name). The first page carries `needs_check_total`. Read just those rows with `needs_check: true`, then confirm (action `confirm`), change (action `set_company`), add an extra match as its own row (action `add_row_from_candidate`, from the row's `other_matches`), or decide them all at once (`accept_all` / `decline_all`). A row holds ONE company. An extra match you add is a new row with `derived: true` and `source_row_id`/`source_row_number` pointing at its source row. Filter with `status`, `match`, `kind`, `input`, `company`. Sort with `sort`/`direction` (`needs_check` with `desc` puts unresolved rows first). Pass `next_cursor` back as `cursor` with the same `page_size`. A row your organisation decided in an earlier list (`matched_by` `alias`) keeps that company as its match. With other matching companies it stays `needs_check: true` until you confirm it. `pending` rows are re-matched every night: the first page's `rematch` says when it last ran, its outcome, when it runs next and how many of this list's rows it will take (`pending_rows`): wait for `next_run_at` instead of polling the rows. With `aliases: true` (and no `list_id`) it returns your ORGANISATION'S MEMORY instead: each input a person decided one row at a time, and the company it now matches by itself in every new list (`matched_by: alias`). Forget pairs with stacklens_manage_company_lists action `forget_aliases`. Free. A page of rows or of memory counts the companies it reveals against the daily row budget. Not for saved tables: stacklens_list_tables.\n\nReturns: `data` rows are lists: `id` (the `company_list_id` other tools take), `name`, `status`, `rows` uploaded, `companies` they matched, the `matched`, `pending` and `ambiguous` rows, `used_by` (the detectors and tables that read it) and `archived`. `total` is the number of lists.\n\nNext: stacklens_manage_company_lists, stacklens_export_company_list, stacklens_search_companies.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "list_id": {
+      "type": "string",
+      "description": "The list to read. Omit to get all lists."
+     },
+     "aliases": {
+      "type": "boolean",
+      "description": "Without `list_id`: return your organisation's matching memory instead of lists: each pair `kind`, `key` (the input) and `company` it now matches by itself, with the `alias_id` to forget it by. Pages with `cursor`/`page_size` (1-500, default 100)."
+     },
+     "include_archived": {
+      "type": "boolean",
+      "description": "Without `list_id`: also return archived lists."
+     },
+     "include_drafts": {
+      "type": "boolean",
+      "description": "Without `list_id`: also return your DRAFT lists, created but not yet finished in the app's import wizard ('Save list' not clicked). A draft still works as `company_list_id`/`winner_list_id` if you already have its id. This only affects whether it shows up here."
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "matched",
+       "pending",
+       "ambiguous",
+       "rejected"
+      ],
+      "description": "With `list_id`: only rows in this status. `ambiguous` is the one that needs you."
+     },
+     "match": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "chosen",
+        "exact",
+        "domain",
+        "name",
+        "needs_choice",
+        "not_found",
+        "rejected"
+       ]
+      },
+      "description": "With `list_id`: only rows with these `match` tags: `exact` (by website/LinkedIn/slug), `domain` (by parent domain), `name`, `chosen` (a person or you decided), `needs_choice`, `not_found`, `rejected`."
+     },
+     "kind": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "slug",
+        "linkedin",
+        "website",
+        "name"
+       ]
+      },
+      "description": "With `list_id`: only rows of these `kind` values (as a previous page returned them)."
+     },
+     "needs_check": {
+      "type": "boolean",
+      "description": "With `list_id`: only the rows the app marks 'Check match' (`needs_check: true`)."
+     },
+     "input": {
+      "type": "string",
+      "description": "With `list_id`: rows whose original input contains this text."
+     },
+     "company": {
+      "type": "string",
+      "description": "With `list_id`: rows matched to a company whose name contains this text."
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "input",
+       "status",
+       "match",
+       "company",
+       "updated_at",
+       "needs_check"
+      ],
+      "description": "With `list_id`: sort the rows. `needs_check` with `direction: desc` puts unresolved rows first. Default: upload order, an added row under its source row."
+     },
+     "direction": {
+      "type": "string",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "description": "With `sort`: ascending (default) or descending."
+     },
+     "cursor": {
+      "type": "string",
+      "description": "With `list_id` or `aliases`: `next_cursor` from the previous page (same `page_size`)."
+     },
+     "page_size": {
+      "type": "integer",
+      "description": "With `list_id`: rows per page, 1-500. Default 100."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_manage_company_lists",
+   "description": "Creates and edits a COMPANY LIST: your own accounts (sites, LinkedIn company URLs, e-mail domains, names or our slugs), matched to companies, so a detector watches ONLY them: pass the list's id as `company_list_id` to stacklens_create_detector, or as `winner_list_id` to follow tender WINNERS on procurement. A rule cannot say 'only these companies'. A list can. Actions: `create` (optionally with `rows`), `add`, `replace` (rows you do not send are removed), `remove` (by `row_ids`), `resolve` (pick a candidate of an ambiguous row by slug), `reject`, `set_company` (the app's 'Change': the row's ONE company becomes ANY slug you found, e.g. with stacklens_search_companies), `confirm` (the app's 'Looks right': keep the row's company, and its other matches are declined), `unconfirm` (undo `confirm`: send the `matched_by` the row had before), `add_row_from_candidate` (each slug in `companies`, taken from the row's `other_matches`, becomes a NEW row with the same input), `accept_all` / `decline_all` (every unresolved row at once, or those in `row_ids`: confirm its company and add / decline all other matches. The answer's `summary` says `matched`, `added`, `skipped`, `declined`, `rows`. `dry_run: true` previews those numbers without writing), `confirm_rows` / `reject_rows` (the app's bulk Approve / Decline of selected rows: confirm each row's company, or set each to no match, for the `row_ids` you name), `undo_resolve` (send back the `undo` token any of these four returned), `pick_dominant` (resolve every ambiguous row where one candidate clearly dominates), `rename`, `set_name_match`, `set_match_keys`, `publish`, `archive`, `unarchive`, `delete` (without `detector_ids`/`table_ids`: only when nothing uses the list. With the ids that `delete_preview` returned: deletes the list and moves what used it to static tables, as the app does. `delete_preview` says which detectors and tables use the list, what happens to each and what blocks it), `archive_many` / `unarchive_many` / `delete_many` (up to 100 `list_ids` in one call, an outcome per list. `delete_many` never deletes a list something uses), `forget_aliases` (your organisation forgets the pairs in `alias_ids`, from stacklens_list_company_lists with `aliases: true`: those inputs stop matching by themselves in new lists. Rows already matched keep their company), `file_projects`/`unfile_projects` (organise it under one or more of the customer's PROJECTS, from stacklens_manage_projects. A list can sit in several projects at once, unlike a table or a detector). A NEW list starts as a DRAFT: it works immediately as `company_list_id`/`winner_list_id`, but stays out of `stacklens_list_company_lists` until `publish` (one-way: a published list is never sent back to draft). Every write answers per-row statuses: `index` points into your `rows`. `pending` rows are re-matched daily and only `matched` rows ever enter a scope. The app's 'From a table' and 'From list' are two calls here: read the companies (stacklens_read_table, or stacklens_list_company_lists with `status: matched`) and `add` them as rows `{slug}`. The Review matches sheet maps onto row actions: Looks right = `confirm`, Change or bringing a company back from Declined = `set_company` (or `add_row_from_candidate` to keep both), No match = `reject`, undoing a decision = `unconfirm`, Accept all / Decline all extras = `accept_all` / `decline_all`. A row decided one at a time teaches your organisation's memory. A bulk decision does not. Uploading a FILE in the app is mapping its columns. Here the field name IS the column type (website, linkedin, email, name, slug, with country/city/employees/industry as hints), and the app's rule applies: the first of website, linkedin, slug, email, name present in the call is the PRIMARY key (`primary_key` to fix it): a row that has it matches by it alone. A row without it falls back to its other fields. Columns you want kept but not matched ('Don't match') go in `custom_columns` + `raw_fields`. Up to 10000 rows per call, 100000 per list. Free. Not for reading a list's rows or your matching memory: stacklens_list_company_lists.\n\nReturns: `data` is the list after the change (`id`, `name`, `status`, `rows`, `matched`, `pending`). Writing rows adds `summary` (`matched`, `added`, `skipped`, `declined`, `rows`) and a status per row, whose `index` points into the `rows` you sent.\n\nNext: stacklens_list_company_lists, stacklens_export_company_list.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "action"
+    ],
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "create",
+       "add",
+       "replace",
+       "remove",
+       "resolve",
+       "reject",
+       "set_company",
+       "confirm",
+       "unconfirm",
+       "add_row_from_candidate",
+       "accept_all",
+       "decline_all",
+       "confirm_rows",
+       "reject_rows",
+       "undo_resolve",
+       "pick_dominant",
+       "rename",
+       "set_name_match",
+       "set_match_keys",
+       "publish",
+       "archive",
+       "unarchive",
+       "delete",
+       "delete_preview",
+       "archive_many",
+       "unarchive_many",
+       "delete_many",
+       "forget_aliases",
+       "file_projects",
+       "unfile_projects"
+      ],
+      "description": "What to do."
+     },
+     "list_id": {
+      "type": "string",
+      "description": "Required for everything except `create`, from stacklens_list_company_lists."
+     },
+     "name": {
+      "type": "string",
+      "description": "For `create` and `rename`. 1-120 characters."
+     },
+     "name_match": {
+      "type": "string",
+      "enum": [
+       "exact",
+       "case_insensitive",
+       "normalized"
+      ],
+      "description": "For `create` and `set_name_match`: how NAME rows match. Default `normalized`."
+     },
+     "match_keys": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "slug",
+        "linkedin",
+        "website",
+        "name"
+       ]
+      },
+      "description": "For `create` and `set_match_keys`: a non-empty subset of `slug` (our own id), `linkedin`, `website`, `name`: which of a row's fields we're allowed to match by. We try them in this SAME order regardless of which you leave out. A row whose only field is a kind you disabled comes back `rejected`/`key_disabled`, not `pending`. Default: all four."
+     },
+     "client_id": {
+      "type": "string",
+      "description": "For `create`: your idempotency key: a retry with the same value returns the same list."
+     },
+     "rows": {
+      "type": "array",
+      "items": {},
+      "description": "For `create`, `add`, `replace`: strings, or objects: any of input, website, linkedin, email, name, slug (at least one non-empty), plus, optionally, the hints country, city, employees, industry, which narrow a `name` match to one company. Hints never match on their own. Up to 10000."
+     },
+     "row_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `remove`, `confirm_rows`, `reject_rows` (required, up to 10000) and `accept_all`/`decline_all` (optional, default: every unresolved row): `row_id` values from stacklens_list_company_lists."
+     },
+     "dry_run": {
+      "type": "boolean",
+      "description": "For `accept_all`, `decline_all`, `confirm_rows`, `reject_rows`: answer the `summary` without writing anything, as a preview."
+     },
+     "undo": {
+      "type": "string",
+      "description": "For `undo_resolve`: the `undo` token returned by `accept_all`, `decline_all`, `confirm_rows` or `reject_rows`."
+     },
+     "primary_key": {
+      "type": "string",
+      "enum": [
+       "website",
+       "linkedin",
+       "slug",
+       "email",
+       "name",
+       "auto",
+       "none"
+      ],
+      "description": "For `create`, `add`, `replace`: which field is the PRIMARY key. A row with a non-empty primary field matches by it alone. A row without it falls back to its other fields. `auto` (default) = the first of website, linkedin, slug, email, name present in this call, the same as the app picks from a file's columns. Pass it explicitly when you split one file across several calls. `none` sends every field to the matcher."
+     },
+     "custom_columns": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "For `create`, `add`, `replace`: your own columns to KEEP in the list but not match by (the app's 'Don't match'): `{key, label}`, key 1-64 of a-z0-9_, at most 10 per list. Values go in `raw_fields`. Recognized fields you send in `rows` become columns automatically."
+     },
+     "raw_fields": {
+      "type": "array",
+      "items": {},
+      "description": "For `create`, `add`, `replace`: parallel to `rows` (same length): per row an object `{column key: value}` for your `custom_columns`, or null."
+     },
+     "row_id": {
+      "type": "string",
+      "description": "For `resolve`, `reject`, `set_company`, `confirm`, `unconfirm`, `add_row_from_candidate`."
+     },
+     "company": {
+      "type": "string",
+      "description": "For `resolve`: the slug of one of the row's `candidates` (their `id`). For `set_company`: any company slug."
+     },
+     "companies": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `add_row_from_candidate`: up to 25 slugs from the row's `other_matches`, each becomes a new row with the same input."
+     },
+     "matched_by": {
+      "type": "string",
+      "description": "For `unconfirm`: the row's `matched_by` from before you confirmed it."
+     },
+     "detector_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `delete`: exactly the `detectors[].id` that `delete_preview` returned: the list is deleted and they move to a static table."
+     },
+     "table_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `delete`: exactly the `tables[].id` that `delete_preview` returned: they keep the list's companies as a static table."
+     },
+     "list_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `archive_many`, `unarchive_many`, `delete_many`: up to 100 list ids from stacklens_list_company_lists."
+     },
+     "alias_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `forget_aliases`: up to 1000 `alias_id` values from stacklens_list_company_lists with `aliases: true`."
+     },
+     "project_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `file_projects`/`unfile_projects`: up to 20 project ids, from stacklens_manage_projects. A list is many-to-many with projects: filing it under project B does not remove it from project A. It stays visible to its whole TEAM regardless of which project pages show it."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_export_company_list",
+   "description": "Turns a company list's rows into a CSV, JSON, XLSX, TSV, TXT or Markdown and puts it in the customer's Downloads, the same place the Export button of the list's grid puts it. Each line is one row: what was uploaded (`input`, `kind`, `key`), how it matched (`status`, `match`, `matched_by`, `needs_check`), the company it matched (`company_id` slug, name, website, employees, country, industry, LinkedIn) and the list's own columns (`fields.<key>`). Returns a download id and a signed link that lives 5 minutes, and stacklens_get_download gives a fresh link later. **Use stacklens_list_company_lists when YOU want the rows**. This one is for a PERSON who needs the file. Optional filters are the reader's: `status`, `match`, `needs_check`. At most 50,000 rows (XLSX 10,000). `truncated: true` says when the file is shorter than the list. Free. The companies in the file count against the daily row budget like a page of rows. The file stops where those companies no longer fit in what the day has left, and `stopped_by` then reads `row_budget_exhausted`.\n\nReturns: `data` has `download_id`, `url` (good for `url_expires_in` = 300 seconds), `url_refresh`, `filename`, `format`, `row_count` and `truncated`. `stopped_by` names the cap that cut a short file.\n\nNext: stacklens_get_download.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "list_id"
+    ],
+    "properties": {
+     "list_id": {
+      "type": "string",
+      "description": "The list, from stacklens_list_company_lists."
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "csv",
+       "json",
+       "xlsx",
+       "tsv",
+       "txt",
+       "md"
+      ],
+      "description": "Default `csv`."
+     },
+     "separator": {
+      "type": "string",
+      "description": "CSV only: `,` (default), `;` or a tab. Ask for `;` when the person's spreadsheet uses the comma as the decimal mark."
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "matched",
+       "pending",
+       "ambiguous",
+       "rejected"
+      ],
+      "description": "Only rows in this status."
+     },
+     "match": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "chosen",
+        "exact",
+        "domain",
+        "name",
+        "needs_choice",
+        "not_found",
+        "rejected"
+       ]
+      },
+      "description": "Only rows with these `match` tags."
+     },
+     "needs_check": {
+      "type": "boolean",
+      "description": "Only the rows the app marks 'Check match'."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_export_rows",
+   "description": "Puts rows the customer would export from the app into a CSV, JSON, XLSX, TSV, TXT or Markdown file in their Downloads, for a PERSON who needs the file. When YOU want the rows, call the reading tool. `source` picks the grid and `args` takes exactly the arguments of its reading tool, minus `page`/`page_size`: `unlocked` → stacklens_unlocked_technographics (your library, or one table with `args.table_id`), `adopters` → stacklens_companies_using_product, `company_stack` → stacklens_company_technographics, `company_jobs` → stacklens_company_jobs, `job_evidence` → stacklens_company_job_evidence (the postings behind one stack row), `product_job_evidence` → {\"catalog_type\", \"slug\"} (and `function` for one hiring function): a product's postings at every company the organisation has unlocked, with company and company slug on each row. Returns a download id and a link that lives 5 minutes, and stacklens_get_download gives a fresh one. Free, but the rows count against the daily row budget and the month's delivery quota exactly as pages do. At most 50,000 rows (XLSX 10,000) and 60 seconds of reading: `truncated` and `stopped_by` say when the file is shorter than the set. Narrow `args` and export again. Returns: `data` with `download_id`, `url` (good for `url_expires_in` = 300 seconds), `url_refresh`, `filename`, `format`, `row_count`, `total_rows`, `truncated`, `stopped_by` and `bytes`. When nothing matches, `row_count` is 0 and `url` is `null`: no file is made.\n\nNext: stacklens_get_download.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "source"
+    ],
+    "properties": {
+     "source": {
+      "type": "string",
+      "enum": [
+       "unlocked",
+       "adopters",
+       "company_stack",
+       "company_jobs",
+       "job_evidence",
+       "product_job_evidence"
+      ],
+      "description": "Which grid the rows come from. Each value and its reading tool are listed in this tool's description."
+     },
+     "args": {
+      "type": "object",
+      "description": "The reading tool's arguments, e.g. {\"table_id\": \"…\", \"filters\": {\"score\": \"60..\"}} for `unlocked`, {\"catalog_type\": \"technology\", \"slug\": \"kubernetes\", \"country\": \"Germany\"} for `adopters`, {\"company_slug\": \"stripe\", \"months\": 3} for `company_jobs`."
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "csv",
+       "json",
+       "xlsx",
+       "tsv",
+       "txt",
+       "md"
+      ],
+      "description": "Default `csv`."
+     },
+     "separator": {
+      "type": "string",
+      "description": "CSV only: `,` (default), `;` or a tab. Ask for `;` when the person's spreadsheet uses the comma as the decimal mark."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_manage_notifications",
+   "description": "Your notifications, what happened while nobody was looking: detector findings, credits running low, exports ready, team changes. The same rows the app's bell shows the key's owner, as English `title` and `body` with the app `link`. `list` (default) reads newest first: `unread_only`, `category`, `page_size` (≤ 50), and `cursor` from `next_cursor` for the next page, and `unread` counts what is still unread. `mark_read` marks the named `ids`, or everything with `all: true`. Only this person's marks move. Free, no row budget. Not for sending events to your own system: use stacklens_manage_webhooks.\n\nReturns: `list`: `data` rows with `id`, `category`, `event_type`, `title`, `body`, `link`, `occurred_at` and `read`, plus `unread`, the number not read yet, and `next_cursor`. `mark_read`: `data` with `marked`, how many changed, and `unread`, how many are left.\n\nNext: stacklens_manage_webhooks.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "mark_read"
+      ],
+      "default": "list",
+      "description": "`list` reads, `mark_read` marks as read."
+     },
+     "unread_only": {
+      "type": "boolean",
+      "description": "For `list`: only notifications not yet read."
+     },
+     "category": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "billing",
+        "usage",
+        "detectors",
+        "signals",
+        "workspace",
+        "team",
+        "stacklens"
+       ]
+      },
+      "description": "For `list`: only these kinds, e.g. `[\"detectors\", \"billing\"]`."
+     },
+     "page_size": {
+      "type": "integer",
+      "default": 20,
+      "maximum": 50,
+      "description": "Rows per page, 1 to 50."
+     },
+     "cursor": {
+      "type": "string",
+      "description": "`next_cursor` from the previous page."
+     },
+     "ids": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "description": "For `mark_read`: ids from `list`, at most 200."
+     },
+     "all": {
+      "type": "boolean",
+      "description": "For `mark_read`: every notification."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_manage_tables",
+   "description": "Creates and edits a TABLE: the saved list of companies a person opens in the app. This is where work you did for someone should end up: a company you revealed is a row in your credit ledger and nothing else until it is in a table, and until then the human who asked for it has nothing to look at. `create` (optionally with companies), `add_companies`, `remove_companies`, `rename`, `move` (into a project), `archive`, `unarchive`, `set_growth`. To give a person the table as a FILE, use stacklens_export_rows with `source: unlocked` and `args.table_id` (one line per company × product, like the table's grid). Companies are given by SLUG, at most 1000 per call. `add_companies` grows a table past 5,000 up to 1,000,000, and past 5,000 it takes unlocked companies only (the rest come back in `skipped_not_unlocked`, and removing from a table that size is not available yet). Free: a table organises what you already revealed, it does not buy anything. A table is also how you scope a detector to an ICP: see `scope_table_id` on stacklens_create_detector. `create` with `company_list_id` makes a table that FOLLOWS a company list: its companies are the list's and it grows with the list (no 5000 cap). Add or remove companies in the list, not in that table. `set_growth` decides how such a table grows: `ask` leaves new matches for a person, `auto` reveals them for credits every month up to `auto_monthly_cap` with no further call. It needs a key with the `autospend` scope, and you should only switch it on when the person asked for exactly that and named the monthly cap. Do NOT call it to read a table's rows: stacklens_read_table does that. `create` answers with the new table in `data[0]`: its `id` is the `table_id` every other action takes, and slugs it did not know come back in `skipped_missing_ids`. `create` and `add_companies` each take at most 1000 slugs and refuse more (`too_many_companies`) rather than cut the list: for more, `create` with the first 1000, then call `add_companies` with the next 1000 each time until all are in. Returns: every action answers with the table in `data[0]` (`id`, `name`, `kind`, `member_count`, `project_id`, `archived`). `add_companies` and `remove_companies` add `changed` (how many actually went in or out), `skipped_missing_ids` and, past 5,000, `skipped_not_unlocked`.\n\nNext: stacklens_read_table, stacklens_export_rows.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "action"
+    ],
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "create",
+       "add_companies",
+       "remove_companies",
+       "rename",
+       "move",
+       "archive",
+       "unarchive",
+       "set_growth"
+      ],
+      "description": "What to do."
+     },
+     "table_id": {
+      "type": "string",
+      "description": "Required for everything except `create`."
+     },
+     "name": {
+      "type": "string",
+      "description": "For `create` and `rename`. 1-200 characters."
+     },
+     "project_id": {
+      "type": "string",
+      "description": "For `move`: the project this table belongs to, from stacklens_manage_projects. A table lives in at most ONE project, so this is a move and not a copy. `null` takes it out of its project."
+     },
+     "companies": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Company SLUGS (not names, not ids): the `company_slug` (or `slug`) you get from stacklens_search_companies or stacklens_companies_using_product. At most 1000 per call."
+     },
+     "company_list_id": {
+      "type": "string",
+      "description": "For `create` only, instead of `companies`: a company list id from stacklens_list_company_lists. The table takes the list's companies and grows with it. Free: revealing the companies is stacklens_unlock_company."
+     },
+     "list_growth": {
+      "type": "string",
+      "enum": [
+       "ask",
+       "auto"
+      ],
+      "description": "For `set_growth`, on a table that follows a company list. `auto` keeps spending after this call: 1 credit per company revealed, up to `auto_monthly_cap` a month."
+     },
+     "auto_monthly_cap": {
+      "type": "integer",
+      "description": "For `set_growth` with `auto`: credits a calendar month (UTC), required, no default, not above the key's daily credit limit."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_manage_webhooks",
+   "description": "Everything about webhooks: the push notifications we send your server when something happens. START with `list_events`: the event names are a CLOSED set and an unknown one is refused, not ignored, so guessing costs a round trip. `action` picks what to do: `list` (what is subscribed, optionally narrowed by `detector_id` or `table_id`), `create` (needs `url`, and PASS `detector_id` OR `table_id` TO SCOPE IT, because without one the subscription receives every detector's findings on the team, including other people's. The signing secret comes back ONCE and is never retrievable again), `pause`, `resume`, `delete`, or `deliveries`. **`deliveries` is how you answer \"why did nothing arrive\"**: it returns the attempts with response codes and error bodies, so a silent integration is diagnosable instead of a mystery. Webhooks are FREE: the finding was already paid for when it was released, and we do not charge you to be told about it. Do NOT call it to read one subscription whose id you hold: stacklens_get_webhook does that. Returns: `list` gives `data[]` of subscriptions (`id`, `url`, `event_types`, `status`, `disabled_reason`, `scopes`), `create` gives the subscription in `data` with `secret`, the only time it is shown, `deliveries` gives `data[]` of attempts (`event_type`, `attempt`, `status`, `response_code`, `error`, `attempted_at`, `next_retry_at`), and `list_events` gives `data.events`.\n\nNext: stacklens_get_webhook, stacklens_list_detectors, stacklens_manage_detectors.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "create",
+       "update",
+       "pause",
+       "resume",
+       "delete",
+       "test",
+       "deliveries",
+       "list_events"
+      ],
+      "description": "What to do. To subscribe, start with `list_events` (the closed set of event names). `list` shows your subscriptions, `update` changes one, `test` sends a sample delivery to its URL."
+     },
+     "webhook_id": {
+      "type": "string",
+      "description": "Required for update, pause, resume, delete, test, deliveries."
+     },
+     "url": {
+      "type": "string",
+      "description": "For `create`. https only."
+     },
+     "event_types": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `create`. Exact names or `<resource>.*`. An unknown name is REFUSED rather than ignored: a subscription matching nothing looks identical to one that works."
+     },
+     "detector_id": {
+      "type": "string",
+      "description": "Narrow to one detector. Excludes table_id."
+     },
+     "table_id": {
+      "type": "string",
+      "description": "Narrow to one saved table. Excludes detector_id."
+     },
+     "include_scopeless": {
+      "type": "boolean",
+      "description": "With a narrowing filter, ALSO return unscoped subscriptions: they receive this object's events too. Ask this when the question is \"is anything listening\"."
+     },
+     "min_mentions": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "For `create`. Raise the bar: deliver only when the event carries at least this many mentions. Omit for every event."
+     },
+     "dedupe": {
+      "type": "string",
+      "description": "For `create`. How repeats of the same subject are collapsed. Omit for the default."
+     },
+     "backfill": {
+      "type": "string",
+      "enum": [
+       "from_now",
+       "all_time"
+      ],
+      "description": "For `create`. `from_now` (default) delivers only what happens after this call, so a subscription created AFTER its detector never sees the findings already released. `all_time` replays what is already there."
+     },
+     "description": {
+      "type": "string",
+      "description": "For `create`. Free text for your own bookkeeping, never interpreted."
+     }
+    },
+    "required": [
+     "action"
+    ]
+   }
+  },
+  {
+   "name": "stacklens_get_webhook",
+   "description": "Read one webhook subscription by its id: `url`, `event_types`, `status` (`disabled` with `disabled_reason` when repeated failures stopped deliveries), `scopes`, `dedupe` and `min_mentions`. Free. The signing secret is never returned. Call it to check one subscription after creating or changing it, or when you hold a webhook id. Do NOT call it to find subscriptions: stacklens_manage_webhooks with `action: \"list\"` returns all of them with the same fields. An id that is not yours answers 404. stacklens_manage_webhooks with `action: \"deliveries\"` and the same `webhook_id` shows what was sent and why a delivery failed. Returns: `data` with those fields plus `id` and `created_at`.\n\nNext: stacklens_manage_webhooks.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "webhook_id"
+    ],
+    "properties": {
+     "webhook_id": {
+      "type": "string",
+      "description": "The webhook's `id` from stacklens_manage_webhooks with `action: \"list\"` or `\"create\"`."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_diagnose_access",
+   "description": "What this key can and cannot do, and why a call was refused. `account` (the default) now states THIS key's own scopes (its ceiling) beside the scopes the call needed, plus the plan, features and today's row budget. `credits` is where the balance lives, `keys` lists the team's keys (prefix and scopes only, never a secret) with `is_current` marking yours. CALL THIS when you hit `scope_not_granted`, `row_budget_exhausted`, `insufficient_credits` or `viewer_cannot_spend`: those four have different fixes, and guessing wastes a retry on the wrong one. It cannot MINT a key: a secret is shown once and would end up in this conversation. Free. Not for what spent the credits: use stacklens_spend_breakdown.\n\nReturns: Depends on `what`. `account`: `team`, `plan`, `status`, `features` and `limits`. `credits`: `balance`, `lifetime_spent` and `period_ends_at`. `usage`: `rows_used`, `rows_limit`, `rows_remaining`, `resets_in_seconds` and `rate_limit`. `keys`: `data` rows with each key's `name`, `prefix`, `scopes`, `last_used_at` and `revoked`.\n\nNext: stacklens_credit_balance, stacklens_search.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "what": {
+      "type": "string",
+      "enum": [
+       "account",
+       "credits",
+       "usage",
+       "keys"
+      ],
+      "description": "Default `account`."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_manage_projects",
+   "description": "List, create, rename and archive PROJECTS: the folders the customer groups tables and detectors into. Free. Start with `list`: it is the only way to get a project id, and an archived project is hidden from it, so archive with care. To put a table INTO a project use stacklens_manage_tables with action `move`. The project is a property of the table, not a container you push into. Do NOT call it to list tables: stacklens_list_tables does that, optionally for one `project_id`. Returns: `list` gives `data[]` of projects (`id`, `name`, `table_count`, `is_default`, `visibility`), the other actions give the one project in `data[0]`.\n\nNext: stacklens_list_tables, stacklens_manage_tables.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "action"
+    ],
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "create",
+       "rename",
+       "archive",
+       "unarchive"
+      ],
+      "description": "What to do. `list` needs nothing else, the rest need `project_id`."
+     },
+     "project_id": {
+      "type": "string",
+      "description": "From `list`. Required by everything but `list`."
+     },
+     "name": {
+      "type": "string",
+      "description": "For `create` and `rename`."
+     },
+     "description": {
+      "type": "string",
+      "description": "Optional, for `create`."
+     },
+     "color": {
+      "type": "string",
+      "description": "Optional, for `create`."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_manage_team",
+   "description": "See and shape the TEAM: the people whose spending shares one balance. `list` shows the teams this key can see (`is_key_team: true` marks this key's own), `create` makes a new team and `rename` renames one, `list_members` who is on one (with `user_id`, role, email, credit cap and spend), `list_invitations` who has been asked and has not joined yet. `invite` SENDS REAL EMAIL to real people, needs an `admin` key, and takes at most five addresses at a time. Ask the user before calling it. `revoke_invitation` takes one back. `set_role` and `remove_member` change a PERSON's access, so ask the user first. A role only ever moves downward from your own, and `owner` is never granted here. A member's credit cap cannot be changed through the API. Free: no credits are charged for any of these. Do NOT call it for this key's own role and scopes: stacklens_diagnose_access answers that. Returns: `list` gives `data[]` of teams (`id`, `name`, `is_key_team`), `list_members` gives people (`user_id`, `role`, `email`, `name`, `credit_cap`, `credits_spent`, `is_you`), `list_invitations` gives invitations (`id`, `email`, `role`, `expires_at`), and `create` and `rename` give the team in `data[0]`.\n\nNext: stacklens_diagnose_access.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "action"
+    ],
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "list",
+       "create",
+       "rename",
+       "list_members",
+       "set_role",
+       "remove_member",
+       "list_invitations",
+       "invite",
+       "revoke_invitation"
+      ],
+      "description": "What to do. `list` needs nothing else, `create` needs `name`, the rest need `team_id`."
+     },
+     "team_id": {
+      "type": "string",
+      "description": "From `list`. Needed by everything but `list` and `create`."
+     },
+     "user_id": {
+      "type": "string",
+      "description": "For `set_role` and `remove_member`: from `list_members`."
+     },
+     "invitation_id": {
+      "type": "string",
+      "description": "For `revoke_invitation`: `id` from `list_invitations`."
+     },
+     "name": {
+      "type": "string",
+      "description": "For `create` and `rename`."
+     },
+     "emails": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "For `invite`: up to five addresses. Each gets a real email."
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "admin",
+       "member",
+       "viewer"
+      ],
+      "description": "For `invite` and `set_role`. `viewer` cannot spend credits."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_review_detection",
+   "description": "Change the VERDICT on one detection: confirm what the model got right, decline what it got wrong. Free. Read the detection first with stacklens_get_detections: the evidence snippet is the only place the full match text appears, and a verdict set without it is a guess. Takes the numeric `detection_id` from that list, not the detector id. Not for pausing or archiving a detector: that is stacklens_manage_detectors.\n\nReturns: `data` has the detection you changed: `detection_id`, its new `llm_status` and `manual: true`, which marks the verdict as yours.\n\nNext: stacklens_get_detections.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "detector_id",
+     "detection_id",
+     "verdict"
+    ],
+    "properties": {
+     "detector_id": {
+      "type": "string",
+      "description": "UUID of the detector the finding belongs to."
+     },
+     "detection_id": {
+      "type": "number",
+      "description": "Numeric id from stacklens_get_detections."
+     },
+     "verdict": {
+      "type": "string",
+      "enum": [
+       "verified",
+       "declined",
+       "unclear"
+      ],
+      "description": "The new verdict. `pending` is not accepted: you can move a finding OUT of undecided, never back into it."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_get_product",
+   "description": "Read ONE catalogue product by its (catalog_type, slug) pair: description, category, vendor, ranks and how many companies use it. Free. Use stacklens_find_product to SEARCH and this to read the one you picked: the pair matters because a slug alone can name both a technology and a vendor.\n\nReturns: `data` has `catalog_type`, `slug`, `master_id` (the id stacklens_company_job_evidence takes as `master_id`, and stacklens_company_jobs as `product` in the form `software:461412`), `name`, `description`, `website_url`, the category broad to narrow in `category_l1`, `category_l2`, `category_l3`, the maker in `vendor_name` and `vendor_slug`, `company_count` (companies we observed using it) and its ranks `global_rank`, `rank_in_l1`, `rank_in_l2`, `rank_in_l3`. `category_l3` is the narrowest: products with the same `category_l3` are its alternatives, so pass `category_l1 > category_l2 > category_l3` as `category` to stacklens_find_product, with the same `catalog_type`. A vendor's card adds `product_count` and `products`, its 50 most used.\n\nNext: stacklens_companies_using_product, stacklens_adopter_filter_values, stacklens_quote_technographics.",
+   "inputSchema": {
+    "type": "object",
+    "required": [
+     "catalog_type",
+     "slug"
+    ],
+    "properties": {
+     "catalog_type": {
+      "type": "string",
+      "enum": [
+       "technology",
+       "software",
+       "vendor"
+      ],
+      "description": "Which catalogue: `technology` (open source, e.g. kubernetes), `software` (a product, e.g. hubspot-crm) or `vendor` (its maker, e.g. hubspot)."
+     },
+     "slug": {
+      "type": "string",
+      "description": "The product's slug from stacklens_find_product or stacklens_search, e.g. `hubspot-crm`."
+     }
+    }
+   }
+  },
+  {
+   "name": "stacklens_search_docs",
+   "description": "Search the Stacklens documentation: how a method behaves, what an error code means, how credits, pagination, webhooks and detectors work. Returns matching SECTIONS with the page path, heading and an anchor URL. Read the page with stacklens_get_doc. Use it before guessing at a parameter or an error. Not for data about companies or products: that is stacklens_search. Free, nothing is charged.\n\nReturns: `hits` are sections with the page `path` (pass it to stacklens_get_doc), its `title`, the section `heading`, the `url` with the section's anchor and a `snippet` of its text. `total` is how many sections matched.\n\nNext: stacklens_get_doc.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "What to look for, e.g. 'rate limits' or 'insufficient_credits'."
+     },
+     "portal": {
+      "type": "string",
+      "enum": [
+       "docs",
+       "api",
+       "mcp",
+       "gtm"
+      ],
+      "description": "Limit to one portal: api (REST reference), mcp, docs (the app), gtm. Omit to search everywhere."
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "stacklens_get_doc",
+   "description": "Read one documentation page as Markdown, by its path (e.g. /api/errors, /api/reference/companies/search), the same text a human sees. Paths come from stacklens_search_docs. Free, nothing is charged.\n\nReturns: `path`, `title`, the `url` of the page a human reads and `markdown`, the whole page as Markdown.\n\nNext: stacklens_search_docs.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Page path, e.g. /api/pagination."
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  }
+ ],
+ "docs_tools": [
+  {
+   "name": "search_docs",
+   "description": "Full-text search over the Stacklens documentation — the app guides, the REST API reference (every /v1 method), the MCP server pages and the GTM playbooks. Returns matching SECTIONS with the page path, the heading and an anchor URL, most relevant first. Use it for 'how does X work', 'what does error Y mean', 'which method does Z'. Then read the page with get_page. Free — nothing is charged and no key is needed.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "What to look for, in plain words or a code (e.g. 'rate limits', 'insufficient_credits', 'cursor pagination')."
+     },
+     "locale": {
+      "type": "string",
+      "description": "Language of the pages to search (en, es, fr, de, pt, zh, ja, ko, ar, ru, it, pl, nl, uk, cs, ro). Default en; the reference pages are English in every locale."
+     },
+     "portal": {
+      "type": "string",
+      "enum": [
+       "docs",
+       "api",
+       "mcp",
+       "gtm"
+      ],
+      "description": "Limit to one portal: docs (the app), api (REST), mcp (this protocol), gtm (playbooks). Omit to search everywhere."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "How many sections to return (1–20, default 8)."
+     }
+    },
+    "required": [
+     "query"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "title": "Search the documentation"
+   }
+  },
+  {
+   "name": "get_page",
+   "description": "Read ONE documentation page as Markdown — the same text a human sees, byte-identical to the page's `.md` twin. path is the page's address without the host and locale, e.g. /api/errors or /api/reference/companies/search (a full portal URL is accepted too). Get paths from search_docs or list_pages. Free — nothing is charged.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Page path, e.g. /api/pagination. list_pages lists every path."
+     },
+     "locale": {
+      "type": "string",
+      "description": "Language (en, es, fr, de, pt, zh, ja, ko, ar, ru, it, pl, nl, uk, cs, ro), default en. A page not yet translated comes back in English."
+     }
+    },
+    "required": [
+     "path"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "title": "Read a documentation page"
+   }
+  },
+  {
+   "name": "list_pages",
+   "description": "Every page of the documentation with its path, title and one-line description — the table of contents. Filter by portal: docs (the app), api (REST — includes one page per /v1 method), mcp (this protocol), gtm (playbooks). Read a page with get_page. Free — nothing is charged.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "portal": {
+      "type": "string",
+      "enum": [
+       "docs",
+       "api",
+       "mcp",
+       "gtm"
+      ],
+      "description": "One portal, or omit for all."
+     },
+     "locale": {
+      "type": "string",
+      "description": "Language of the titles (en, es, fr, de, pt, zh, ja, ko, ar, ru, it, pl, nl, uk, cs, ro), default en."
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "title": "List the documentation pages"
+   }
+  },
+  {
+   "name": "list_api_methods",
+   "description": "Every REST method of the Stacklens API — 107 of them — with its verb and path, what it costs, the key scope it needs and a one-line summary. Read one in full with get_api_method. Free — nothing is charged.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "title": "List the API methods"
+   }
+  },
+  {
+   "name": "get_api_method",
+   "description": "One REST method in full — parameters, cost, scope, the error statuses it can answer, a curl sample and the notes — as Markdown. name is the verb and the path: \"GET /v1/companies\". list_api_methods lists every name. Free — nothing is charged.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "e.g. \"GET /v1/companies\" or \"POST /v1/detectors\"."
+     }
+    },
+    "required": [
+     "name"
+    ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "title": "Read an API method"
+   }
+  }
+ ]
+}

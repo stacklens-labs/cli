@@ -1,0 +1,322 @@
+/**
+ * Output. TTY → table (or key/value for one record); pipe → JSON. `-o json|jsonl|csv|yaml|table`,
+ * `--select a,b.c`, `--out FILE`.
+ *
+ * The server's `usage` (credits), `request_id` and `rate_limit` are lifted into `_meta`, which is
+ * ALWAYS present in json/jsonl/yaml output when the server returned them — `--quiet` never hides it.
+ */
+import { c, displayWidth, padEnd, stripAnsi, truncate, type Term } from "./term.js";
+import { usageError } from "./errors.js";
+
+export type Format = "json" | "jsonl" | "csv" | "yaml" | "table";
+export const FORMATS: Format[] = ["json", "jsonl", "csv", "yaml", "table"];
+
+export interface Meta {
+  credits_charged?: number;
+  credits_balance?: number | null;
+  operation?: string | null;
+  request_id?: string;
+  rate_limit?: unknown;
+  pages?: number;
+  truncated_at?: number;
+}
+
+export interface Shaped {
+  /** Rows when the answer is a list, else null. */
+  rows: Record<string, unknown>[] | null;
+  /** The answer without envelope fields (data stays). */
+  body: unknown;
+  meta: Meta;
+}
+
+const META_KEYS = ["usage", "request_id", "rate_limit"];
+
+export function shape(payload: unknown): Shaped {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    return { rows: Array.isArray(payload) ? (payload as Record<string, unknown>[]) : null, body: payload, meta: {} };
+  }
+  const p = payload as Record<string, unknown>;
+  const meta: Meta = {};
+  const usage = p.usage as Record<string, unknown> | undefined;
+  if (usage && typeof usage === "object") {
+    if (typeof usage.credits_charged === "number") meta.credits_charged = usage.credits_charged;
+    if ("credits_balance" in usage) meta.credits_balance = usage.credits_balance as number | null;
+    if (usage.operation) meta.operation = usage.operation as string;
+  }
+  if (typeof p.request_id === "string") meta.request_id = p.request_id;
+  if (p.rate_limit) meta.rate_limit = p.rate_limit;
+  const body: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(p)) if (!META_KEYS.includes(k)) body[k] = v;
+  const isRows = (v: unknown) => Array.isArray(v) && v.every((r) => r && typeof r === "object" && !Array.isArray(r));
+  let rows: Record<string, unknown>[] | null = null;
+  if ("data" in body) rows = isRows(body.data) ? (body.data as Record<string, unknown>[]) : null;
+  else {
+    // No `data`: a body with exactly ONE list of records (docs `hits`, `pages`, `methods`) is that list.
+    const lists = Object.keys(body).filter((k) => isRows(body[k]) && (body[k] as unknown[]).length > 0);
+    if (lists.length === 1) rows = body[lists[0]!] as Record<string, unknown>[];
+  }
+  return { rows, body, meta };
+}
+
+export function getPath(obj: unknown, path: string): unknown {
+  let cur: unknown = obj;
+  for (const part of path.split(".")) {
+    if (cur === null || cur === undefined) return undefined;
+    if (Array.isArray(cur)) {
+      const i = Number(part);
+      cur = Number.isInteger(i) ? cur[i] : cur.map((x) => (x && typeof x === "object" ? (x as Record<string, unknown>)[part] : undefined));
+    } else if (typeof cur === "object") cur = (cur as Record<string, unknown>)[part];
+    else return undefined;
+  }
+  return cur;
+}
+
+export function selectRows(rows: Record<string, unknown>[], select: string[]): Record<string, unknown>[] {
+  return rows.map((r) => Object.fromEntries(select.map((p) => [p, getPath(r, p)])));
+}
+
+/** Short human form of any value, for table cells. */
+export function summarize(v: unknown, max = 60): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "string") return v.replace(/\s+/g, " ");
+  if (typeof v === "number") return Number.isInteger(v) && Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v);
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v)) {
+    if (v.length === 0) return "";
+    if (v.every((x) => x === null || typeof x !== "object")) {
+      const s = v.map((x) => summarize(x)).join(", ");
+      return s.length <= max ? s : `${truncate(s, max - 6)} (${v.length})`;
+    }
+    const names = v.map((x) => pickName(x)).filter(Boolean) as string[];
+    if (names.length === v.length) {
+      const s = names.join(", ");
+      return s.length <= max ? s : `${truncate(s, max - 6)} (${v.length})`;
+    }
+    return `[${v.length} items]`;
+  }
+  if (typeof v === "object") {
+    const name = pickName(v);
+    if (name) return name;
+    const keys = Object.keys(v as object);
+    const scalars = keys.filter((k) => {
+      const x = (v as Record<string, unknown>)[k];
+      return x === null || typeof x !== "object";
+    });
+    if (scalars.length && scalars.length <= 3) return scalars.map((k) => `${k}=${summarize((v as Record<string, unknown>)[k])}`).join(" ");
+    return `{${keys.slice(0, 3).join(", ")}${keys.length > 3 ? ", …" : ""}}`;
+  }
+  return String(v);
+}
+
+function pickName(x: unknown): string | undefined {
+  if (!x || typeof x !== "object") return undefined;
+  const o = x as Record<string, unknown>;
+  for (const k of ["name", "title", "slug", "label", "value", "id"]) if (typeof o[k] === "string" || typeof o[k] === "number") return String(o[k]);
+  return undefined;
+}
+
+const PRIORITY = ["name", "company_name", "title", "product_name", "slug", "company_slug", "catalog_type", "value", "count"];
+const isIdCol = (k: string) => k === "id" || k.endsWith("_id") || k === "uuid" || k.endsWith("_ids");
+/** Columns that rarely help at a glance; still in JSON. */
+const NOISY = new Set(["next", "description", "logo_url", "logo", "url_refresh", "links", "_links"]);
+
+export function columnsOf(rows: Record<string, unknown>[]): string[] {
+  const seen: string[] = [];
+  for (const r of rows.slice(0, 50)) for (const k of Object.keys(r)) if (!seen.includes(k)) seen.push(k);
+  const score = (k: string) => {
+    const p = PRIORITY.indexOf(k);
+    if (p >= 0) return p;
+    if (NOISY.has(k)) return 1000;
+    if (isIdCol(k)) return 500;
+    return 100 + seen.indexOf(k);
+  };
+  return [...seen].sort((a, b) => score(a) - score(b));
+}
+
+/** Aligned table cut to the terminal width. Columns that do not fit are dropped and named. */
+export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: string[]): string {
+  if (!rows.length) return c.dim(t, "No results.");
+  const cols = columns ?? columnsOf(rows).filter((k) => !NOISY.has(k));
+  const cells = rows.map((r) => cols.map((k) => summarize(columns ? getPath(r, k) : r[k])));
+  const MAX_COL = 48;
+  const widths = cols.map((k, i) => Math.min(MAX_COL, Math.max(displayWidth(k), ...cells.map((row) => displayWidth(row[i]!)))));
+  // Fit: keep columns left to right while they fit; shrink the widest kept column last.
+  const gap = 2;
+  const kept: number[] = [];
+  let used = 0;
+  for (let i = 0; i < cols.length; i++) {
+    const w = Math.max(4, widths[i]!);
+    if (used + w + (kept.length ? gap : 0) > t.columns && kept.length >= 2) continue;
+    kept.push(i);
+    used += w + (kept.length > 1 ? gap : 0);
+  }
+  if (used > t.columns && kept.length) {
+    const widest = kept.reduce((a, b) => (widths[b]! > widths[a]! ? b : a));
+    widths[widest] = Math.max(6, widths[widest]! - (used - t.columns));
+  }
+  const dropped = cols.filter((_, i) => !kept.includes(i));
+  const line = (vals: string[], header: boolean) =>
+    kept
+      .map((i, j) => {
+        const raw = truncate(vals[i]!, widths[i]!);
+        const padded = j === kept.length - 1 ? raw : padEnd(raw, widths[i]!);
+        if (header) return c.bold(t, padded);
+        return isIdCol(cols[i]!) ? c.dim(t, padded) : padded;
+      })
+      .join(" ".repeat(gap))
+      .replace(/\s+$/, "");
+  const out = [line(cols, true), ...cells.map((r) => line(r, false))];
+  if (dropped.length) out.push(c.dim(t, `(${dropped.length} more column${dropped.length > 1 ? "s" : ""}: ${dropped.join(", ")} — use --select or -o json)`));
+  return out.join("\n");
+}
+
+/** One record as `key  value` lines; nested arrays of records summarised. */
+export function renderRecord(obj: Record<string, unknown>, t: Term, indent = ""): string {
+  const keys = Object.keys(obj).filter((k) => obj[k] !== null && obj[k] !== undefined && !(Array.isArray(obj[k]) && (obj[k] as unknown[]).length === 0));
+  const w = Math.min(28, Math.max(0, ...keys.map((k) => k.length)));
+  const lines: string[] = [];
+  for (const k of keys) {
+    const v = obj[k];
+    if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length > 3 && indent.length < 4) {
+      lines.push(`${indent}${c.bold(t, k)}`);
+      lines.push(renderRecord(v as Record<string, unknown>, t, indent + "  "));
+      continue;
+    }
+    const val = truncate(summarize(v, Math.max(20, t.columns - w - 4 - indent.length)), Math.max(10, t.columns - w - 3 - indent.length));
+    lines.push(`${indent}${c.dim(t, padEnd(k, w))}  ${isIdCol(k) ? c.dim(t, val) : val}`);
+  }
+  return lines.join("\n");
+}
+
+export function csvCell(v: unknown): string {
+  const s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  return /[",\n\r]/.test(s) || /^[=+\-@\t]/.test(s) ? `"${(/^[=+\-@\t]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s;
+}
+
+export function toCsv(rows: Record<string, unknown>[], columns?: string[]): string {
+  const cols = columns ?? columnsOf(rows);
+  const out = [cols.map(csvCell).join(",")];
+  for (const r of rows) out.push(cols.map((k) => csvCell(columns ? getPath(r, k) : r[k])).join(","));
+  return out.join("\n");
+}
+
+function yamlScalar(v: unknown): string {
+  if (v === null || v === undefined) return "null";
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  const s = String(v);
+  if (s === "" || /^[\s\-?:,[\]{}#&*!|>'"%@`]|: |#|\n|^(true|false|null|yes|no|~)$|^[\d.+-]+$/i.test(s) || /\s$/.test(s)) return JSON.stringify(s);
+  return s;
+}
+
+export function toYaml(v: unknown, indent = ""): string {
+  if (Array.isArray(v)) {
+    if (!v.length) return "[]";
+    return v
+      .map((x) => {
+        if (x && typeof x === "object" && Object.keys(x).length) {
+          const inner = toYaml(x, indent + "  ");
+          return `${indent}- ${inner.slice(indent.length + 2)}`;
+        }
+        return `${indent}- ${x && typeof x === "object" ? (Array.isArray(x) ? "[]" : "{}") : yamlScalar(x)}`;
+      })
+      .join("\n");
+  }
+  if (v && typeof v === "object") {
+    const entries = Object.entries(v as Record<string, unknown>);
+    if (!entries.length) return "{}";
+    return entries
+      .map(([k, x]) => {
+        const key = /^[\w.-]+$/.test(k) ? k : JSON.stringify(k);
+        if (x && typeof x === "object" && (Array.isArray(x) ? x.length : Object.keys(x).length)) return `${indent}${key}:\n${toYaml(x, indent + "  ")}`;
+        return `${indent}${key}: ${x && typeof x === "object" ? (Array.isArray(x) ? "[]" : "{}") : yamlScalar(x)}`;
+      })
+      .join("\n");
+  }
+  return indent + yamlScalar(v);
+}
+
+const hasMeta = (m: Meta) => Object.keys(m).length > 0;
+
+export interface FormatOptions {
+  format: Format;
+  select?: string[];
+  term: Term;
+}
+
+/** The text to print for an answer. */
+export function formatOutput(s: Shaped, o: FormatOptions): string {
+  const sel = o.select?.length ? o.select : undefined;
+  let rows = s.rows;
+  if (sel && rows) rows = selectRows(rows, sel);
+  switch (o.format) {
+    case "json": {
+      let body: unknown = s.body;
+      if (sel) body = rows ? { data: rows } : Object.fromEntries(sel.map((p) => [p, getPath(s.body, p)]));
+      if (body && typeof body === "object" && !Array.isArray(body)) return JSON.stringify({ ...body, ...(hasMeta(s.meta) ? { _meta: s.meta } : {}) }, null, 2);
+      return JSON.stringify(hasMeta(s.meta) ? { data: body, _meta: s.meta } : body, null, 2);
+    }
+    case "jsonl": {
+      const list = rows ?? [sel ? Object.fromEntries(sel.map((p) => [p, getPath(s.body, p)])) : s.body];
+      const lines = list.map((r) => JSON.stringify(r));
+      if (hasMeta(s.meta)) lines.push(JSON.stringify({ _meta: s.meta }));
+      return lines.join("\n");
+    }
+    case "yaml": {
+      let body: unknown = s.body;
+      if (sel) body = rows ? { data: rows } : Object.fromEntries(sel.map((p) => [p, getPath(s.body, p)]));
+      const obj = body && typeof body === "object" && !Array.isArray(body) ? { ...body } : { data: body };
+      return toYaml(hasMeta(s.meta) ? { ...obj, _meta: s.meta } : obj);
+    }
+    case "csv": {
+      if (rows) return toCsv(rows, sel);
+      const one = s.body && typeof s.body === "object" ? ((s.body as Record<string, unknown>).data ?? s.body) : s.body;
+      if (one && typeof one === "object" && !Array.isArray(one)) return toCsv([one as Record<string, unknown>], sel);
+      throw usageError("This answer is not a table; use -o json or -o yaml.");
+    }
+    case "table": {
+      if (rows) {
+        const lines = [renderTable(rows, o.term, sel)];
+        const b = s.body as Record<string, unknown>;
+        const total = typeof b.total === "number" ? b.total : undefined;
+        if (total !== undefined && total > rows.length) lines.push(c.dim(o.term, `Showing ${rows.length} of ${total.toLocaleString("en-US")}. Next page: --page N, everything: --all.`));
+        else if (b.has_more === true) lines.push(c.dim(o.term, `More rows available: --all, or follow next_cursor with --cursor.`));
+        return lines.join("\n");
+      }
+      if (typeof s.body === "string") return s.body;
+      const b = s.body as Record<string, unknown>;
+      // A documentation page reads as the page itself.
+      if (!sel && b && typeof b.markdown === "string") return b.markdown;
+      const data = b && typeof b === "object" && "data" in b ? b.data : b;
+      const rec = Array.isArray(data) && data.length === 1 && data[0] && typeof data[0] === "object" ? data[0] : data;
+      if (rec && typeof rec === "object" && !Array.isArray(rec)) {
+        const obj = sel ? Object.fromEntries(sel.map((p) => [p, getPath(rec, p)])) : (rec as Record<string, unknown>);
+        const extra = rec === b ? {} : Object.fromEntries(Object.entries(b).filter(([k]) => k !== "data" && k !== "next" && !(k in (obj as object))));
+        return renderRecord({ ...obj, ...(sel ? {} : extra) }, o.term);
+      }
+      return summarize(data, o.term.columns);
+    }
+  }
+}
+
+export function pickFormat(flag: string | undefined, t: Term, outFile?: string): Format {
+  if (flag) {
+    if (!FORMATS.includes(flag as Format)) throw usageError(`-o must be one of: ${FORMATS.join(", ")}.`);
+    return flag as Format;
+  }
+  if (outFile) {
+    const ext = outFile.split(".").pop()?.toLowerCase();
+    if (ext === "csv") return "csv";
+    if (ext === "jsonl" || ext === "ndjson") return "jsonl";
+    if (ext === "yaml" || ext === "yml") return "yaml";
+    return "json";
+  }
+  return t.pretty ? "table" : "json";
+}
+
+export function creditsLine(m: Meta, t: Term): string | undefined {
+  if (!m.credits_charged) return undefined;
+  const left = typeof m.credits_balance === "number" ? ` · ${m.credits_balance.toLocaleString("en-US")} left` : "";
+  return c.yellow(t, `Spent ${m.credits_charged.toLocaleString("en-US")} credit${m.credits_charged === 1 ? "" : "s"}${left}`);
+}
+
+export { stripAnsi };

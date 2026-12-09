@@ -1,0 +1,101 @@
+# Release: push a tag vX.Y.Z whose version equals package.json.
+#   1. test + build
+#   2. npm publish with provenance (npm trusted publishing: no token is stored anywhere)
+#   3. standalone builds for install.sh / install.ps1, attached to the GitHub release with checksums.txt
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      npm_tag: ${{ steps.v.outputs.npm_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - id: v
+        name: Tag matches package.json
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but package.json is $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in *-*) echo "npm_tag=beta" >> "$GITHUB_OUTPUT" ;; *) echo "npm_tag=latest" >> "$GITHUB_OUTPUT" ;; esac
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: '[ "$(node dist/stacklens.mjs --version)" = "${{ steps.v.outputs.version }}" ]'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing + provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: npm 11.5+ (trusted publishing)
+        run: npm install -g npm@11
+      - run: npm publish --access public --tag ${{ needs.build.outputs.npm_tag }}
+
+  binaries:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: chmod +x dist/stacklens.mjs && BUN=bun bash scripts/build-binaries.sh
+      - name: Smoke test the linux-x64 build
+        run: |
+          d="$(mktemp -d)"
+          tar -xzf "dist-bin/v${{ needs.build.outputs.version }}/stacklens-linux-x64.tar.gz" -C "$d"
+          [ "$("$d/stacklens" --version)" = "${{ needs.build.outputs.version }}" ]
+      - name: GitHub release (draft until every file is attached)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          pre=""; case "$VERSION" in *-*) pre="--prerelease" ;; esac
+          gh release create "v$VERSION" dist-bin/v$VERSION/* --draft $pre --title "v$VERSION" --generate-notes --verify-tag
+          gh release edit "v$VERSION" --draft=false
