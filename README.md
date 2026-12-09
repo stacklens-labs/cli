@@ -2,8 +2,8 @@
 <p align="center">
   <a href="https://stacklens.ai">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stacklens-labs/cli/main/.github/assets/banner-dark.png">
-      <img alt="Stacklens CLI: know what companies actually use" src="https://raw.githubusercontent.com/stacklens-labs/cli/main/.github/assets/banner-light.png" width="100%">
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/stacklens-labs/cli/main/.github/assets/banner-dark.png?v=2">
+      <img alt="Stacklens CLI: know what companies actually use" src="https://raw.githubusercontent.com/stacklens-labs/cli/main/.github/assets/banner-light.png?v=2" width="100%">
     </picture>
   </a>
 </p>
@@ -27,7 +27,7 @@
 
 # Stacklens CLI
 
-**Multi-source technographics. Know what companies actually use.**
+**Multi-source technographics. Know what companies actually use**
 
 Find out which companies use which technologies, software and vendors, from your terminal or your AI agent.
 Every detection is cross-checked across 9 independent sources and comes with a confidence score and the evidence
