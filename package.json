@@ -4,15 +4,23 @@
   "description": "Multi-source technographics: find out which companies use which technologies, software and vendors, from your terminal or your AI agent. Every detection is cross-checked across 9 independent sources.",
   "keywords": [
     "stacklens",
-    "cli",
     "technographics",
-    "tech stack",
+    "tech-stack",
+    "tech stack lookup",
     "company data",
-    "sales",
+    "b2b data",
+    "sales intelligence",
+    "lead generation",
+    "prospecting",
     "gtm",
+    "cli",
     "mcp",
+    "mcp-server",
+    "model context protocol",
     "ai agents",
-    "claude code"
+    "claude code",
+    "cursor",
+    "codex"
   ],
   "type": "module",
   "bin": {
@@ -32,10 +40,10 @@
   "homepage": "https://docs.stacklens.ai/en/api/cli",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/stacklens-labs/cli.git"
+    "url": "git+https://github.com/stacklens-labs/stacklens-cli.git"
   },
   "bugs": {
-    "url": "https://github.com/stacklens-labs/cli/issues"
+    "url": "https://github.com/stacklens-labs/stacklens-cli/issues"
   },
   "publishConfig": {
     "access": "public",

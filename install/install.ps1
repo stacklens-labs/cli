@@ -11,14 +11,14 @@
 #   STACKLENS_NO_MODIFY_PATH  1 = do not add the install directory to your user PATH
 #   STACKLENS_NO_INIT         1 = install only, do not run `stacklens init`
 #   STACKLENS_DOWNLOAD_URL    a mirror with <url>/latest.txt and <url>/v<version>/<file>
-#                             (default: the GitHub releases of stacklens-labs/cli)
+#                             (default: the GitHub releases of stacklens-labs/stacklens-cli)
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 # Builds come from the GitHub releases of the open-source repo; a release carries latest.txt.
-$Releases = "https://github.com/stacklens-labs/cli/releases"
+$Releases = "https://github.com/stacklens-labs/stacklens-cli/releases"
 if ($env:STACKLENS_DOWNLOAD_URL) { $Base = $env:STACKLENS_DOWNLOAD_URL.TrimEnd("/"); $Latest = "$Base/latest.txt" }
 else { $Base = "$Releases/download"; $Latest = "$Releases/latest/download/latest.txt" }
 $InstallDir = if ($env:STACKLENS_INSTALL_DIR) { $env:STACKLENS_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "stacklens\bin" }

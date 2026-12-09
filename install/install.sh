@@ -13,12 +13,12 @@
 #   STACKLENS_NO_MODIFY_PATH  1 = do not add the install directory to your shell profile
 #   STACKLENS_NO_INIT         1 = install only, do not run `stacklens init`
 #   STACKLENS_DOWNLOAD_URL    a mirror with <url>/latest.txt and <url>/v<version>/<file>
-#                             (default: the GitHub releases of stacklens-labs/cli)
+#                             (default: the GitHub releases of stacklens-labs/stacklens-cli)
 set -eu
 
 # Builds come from the GitHub releases of the open-source repo, where CI built them from the tagged source.
 # A release carries latest.txt, so releases/latest/download/latest.txt is the newest version.
-RELEASES="https://github.com/stacklens-labs/cli/releases"
+RELEASES="https://github.com/stacklens-labs/stacklens-cli/releases"
 if [ -n "${STACKLENS_DOWNLOAD_URL:-}" ]; then BASE="${STACKLENS_DOWNLOAD_URL%/}"; LATEST="$BASE/latest.txt"
 else BASE="$RELEASES/download"; LATEST="$RELEASES/latest/download/latest.txt"; fi
 INSTALL_DIR="${STACKLENS_INSTALL_DIR:-$HOME/.local/bin}"
