@@ -106,7 +106,9 @@ export async function rpc(o: RpcOptions, method: string, params?: unknown): Prom
     /* non-JSON below */
   }
   if (res.status === 401) throw new CliError("The API key was refused.", EXIT.auth, "Run `stacklens login`.");
-  if (!res.ok && !json) throw new CliError(`Server answered ${res.status}.`, EXIT.server, "Retry later, or run `stacklens doctor`.");
+  // A non-2xx without a JSON-RPC error (a proxy page, `{}` from something that is not our server) is the status
+  // itself; passing it on as a result ended in an empty "Error:" (QA 10.12).
+  if (!res.ok && !json?.error) throw new CliError(`Server answered ${res.status}.`, EXIT.server, "Retry later, or run `stacklens doctor`.");
   if (!json) throw new CliError("Server sent something that is not JSON.", EXIT.server);
   if (json.error) {
     const unknown = /unknown tool/i.test(json.error.message);

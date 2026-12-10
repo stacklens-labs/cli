@@ -2,6 +2,7 @@
  * Run one tool call end to end: flags → arguments → validation → consent/price → call → paging →
  * output. Shared by curated commands and `stacklens tools call`.
  */
+import { countryNames } from "./countries.js";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -124,6 +125,7 @@ export function buildPlan(cmd: CommandDef, parsed: Parsed, props: PropFlag[], ct
     return p ? `<${p.name}>` : `--${props.find((x) => x.prop === prop)?.flag ?? kebab(prop)}`;
   };
   if (!(cmd.flow === "buy" && extra["quote-token"])) checkArgs(schema, args, flagOf);
+  args = countryNames(args); // `--country DE` → Germany: the API matches full names only (TASK-4060)
   return { tool, args, docs: Boolean(cmd.docs), flow: cmd.flow, extra };
 }
 

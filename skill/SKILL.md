@@ -45,7 +45,7 @@ one into the chat.
 
 ```sh
 stacklens search hubspot --json                          # names → slugs; never guess a slug
-stacklens companies search --country DE --uses software:salesforce --json
+stacklens companies search --country DE --uses software:salesforce-sales-cloud --json
 stacklens products companies software hubspot-crm --country US --all --max-rows 500 --json
 stacklens companies stack stripe --json
 stacklens catalog locations --q germ --json              # valid values for a filter

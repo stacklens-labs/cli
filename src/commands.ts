@@ -63,7 +63,7 @@ export const COMMANDS: CommandDef[] = [
     summary: "Search companies with filters (country, size, stack …)",
     positionals: [{ name: "query", prop: "q", optional: true }],
     examples: [
-      "stacklens companies search --country DE --employees-min 200 --uses software:salesforce",
+      "stacklens companies search --country DE --employees-min 200 --uses software:salesforce-sales-cloud",
       "stacklens companies search fintech --all --max-rows 500 -o csv > fintech.csv",
     ],
   },
@@ -90,7 +90,7 @@ export const COMMANDS: CommandDef[] = [
     positionals: [{ name: "column", prop: "column" }], examples: ["stacklens companies filter-values industry --filters country=DE"],
   },
   {
-    path: ["companies", "quote"], tool: "stacklens_unlock_company", summary: "Price unlocking companies (free, nothing is charged)",
+    path: ["companies", "quote"], tool: "stacklens_unlock_company", summary: "Price unlocking companies (free; needs a key with the unlock permission)",
     positionals: [{ name: "slug", prop: "companies", variadic: true }], fixed: { dry_run: true }, hide: ["company_slug", "company_slugs"],
     examples: ["stacklens companies quote stripe notion-so"],
   },
@@ -154,7 +154,7 @@ export const COMMANDS: CommandDef[] = [
     positionals: [{ name: "column", prop: "column" }], examples: ["stacklens technographics filter-values company_hq_country"],
   },
   {
-    path: ["technographics", "quote"], tool: "stacklens_quote_technographics", summary: "Price every adopter of products (free)",
+    path: ["technographics", "quote"], tool: "stacklens_quote_technographics", summary: "Price every adopter of products (free; needs a key with the unlock permission)",
     positionals: [{ name: "type:slug", prop: "scopes", variadic: true, transform: "scope" }],
     examples: ["stacklens technographics quote software:hubspot-crm --filters country=DE"],
   },
@@ -425,4 +425,61 @@ export function commandsUnder(prefix: string[]): CommandDef[] {
 
 export function curatedTools(): Set<string> {
   return new Set(COMMANDS.filter((c) => !c.docs).map((c) => c.tool));
+}
+
+// ─── tool names → commands a person types (TASK-4060) ───────────────────────────────────────────
+
+/** The command for a `{tool, args}` hint (`next`, `actions.*`), or undefined when no curated command fits. */
+export function commandForHint(h: { tool: string; args?: Record<string, unknown> }): string | undefined {
+  const args = h.args ?? {};
+  for (const c of COMMANDS) {
+    if (c.tool !== h.tool || c.docs) continue;
+    if (Object.entries(c.fixed ?? {}).some(([k, v]) => args[k] !== v)) continue;
+    const rest = { ...args };
+    for (const k of Object.keys(c.fixed ?? {})) delete rest[k];
+    const words: string[] = [];
+    let ok = true;
+    for (const p of c.positionals ?? []) {
+      let v = rest[p.prop];
+      // `unlock <slug>` fills `companies`; a hint names the one company as `company_slug`.
+      if (v === undefined && p.variadic) {
+        const alt = (c.hide ?? []).find((k) => rest[k] !== undefined && !Array.isArray(rest[k]));
+        if (alt) {
+          v = rest[alt];
+          delete rest[alt];
+        }
+      } else delete rest[p.prop];
+      if (v === undefined) {
+        if (p.optional) continue;
+        ok = false;
+        break;
+      }
+      words.push(...(Array.isArray(v) ? v : [v]).map((x) => quoteWord(String(x))));
+    }
+    if (!ok) continue;
+    for (const [k, v] of Object.entries(rest)) {
+      if (v === undefined || v === null || typeof v === "object") continue;
+      words.push(`--${k.replace(/_/g, "-")}`, quoteWord(String(v)));
+    }
+    return ["stacklens", ...c.path, ...words].join(" ");
+  }
+  return undefined;
+}
+
+function quoteWord(w: string): string {
+  return /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The command that runs a tool (no arguments), for prose: `stacklens_search` → `stacklens search`. */
+export function commandForTool(tool: string): string | undefined {
+  const c = COMMANDS.find((x) => x.tool === tool && !x.docs && !x.fixed?.dry_run);
+  return c ? `stacklens ${c.path.join(" ")}` : undefined;
+}
+
+/** Server messages are written for agents and name MCP tools; a person at a terminal gets the command instead. */
+export function humanizeToolNames(text: string): string {
+  return text.replace(/`?\b(stacklens_[a-z_]+)\b`?/g, (m, tool: string) => {
+    const cmd = commandForTool(tool);
+    return cmd ? `\`${cmd}\`` : m;
+  });
 }

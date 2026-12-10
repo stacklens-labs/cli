@@ -12,6 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { interrupted, markStdinBroken } from "./prompt.js";
 import { pollForGrant, requestDeviceCode, type DeviceCode, type DeviceGrant } from "./auth.js";
 import {
   configPath, deletePending, deleteProfile, keySourceLabel, maskKey, readConfig, readPending, saveProfile, writeConfig, writePending, type ResolvedAuth,
@@ -342,6 +343,7 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
   let rl: ReturnType<typeof createInterface> | undefined;
   if (browserOk) {
     rl = createInterface({ input: process.stdin, output: process.stderr });
+    rl.on("SIGINT", interrupted);
     rl.question(c.dim(t, "Press Enter to open the browser… "), () => {
       openBrowser(link, ctx.env);
       rl?.close();
@@ -352,6 +354,7 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
   // nobody listened to, and the sign-in died on screen). Then the Enter shortcut is gone; the link on screen still works.
   const stdinFailed = () => {
     if (!rl) return;
+    markStdinBroken(); // later questions (init's) must not read the dead stream again
     rl.close();
     rl = undefined;
     ctx.err("");
@@ -368,7 +371,11 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
     grant = await pollForGrant(a.apiUrl, code, { fetchImpl: ctx.fetchImpl, command: mode, onPoll: (st, i) => ctx.debug(`${st} → next poll in ${i}s`) });
   } finally {
     process.stdin.off("error", stdinFailed);
-    rl?.close();
+    // Approved while "Press Enter…" still waits: end that line, or "You're in." is glued to it (QA 10.12).
+    if (rl) {
+      rl.close();
+      process.stderr.write("\n");
+    }
     s.stop();
   }
   return finished(ctx, mode, saveGrant(ctx, a, await withExpiry(ctx, a.apiUrl, grant)));

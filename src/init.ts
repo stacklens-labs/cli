@@ -2,20 +2,21 @@
  * `stacklens init` — one command from nothing to a working agent setup (owner, 09.12: agents first).
  *
  *   1. sign in (or, without a terminal, start a sign-in the agent shows to its person)
- *   2. add the Stacklens MCP server to the chosen / detected agents (env-var reference, never the key)
- *   3. install the skill file
- *   4. a free first query
+ *   2. connect the detected agents: the MCP server (env-var reference, never the key), the skill, and the key line in
+ *      the shell profile
+ *   3. a free first query
  *
- * `--json` without `--yes` prints the PLAN and changes nothing. A terminal person is asked per agent;
- * `--yes` or naming `--agent` answers for them.
+ * `--json` without `--yes` prints the PLAN and changes nothing. A terminal person answers ONE question for all agents
+ * found (default yes, TASK-4060); `--yes` or naming `--agent` answers for them.
  */
 import { GLOBAL_FLAGS, parseFlags } from "./args.js";
 import type { Ctx } from "./context.js";
 import { EXIT } from "./errors.js";
-import { applyInstall, clientId, CLIENTS, detectAgents, ENV_EXPORT_LINE, installPlan, installSkill, preview, skillPath, SKILL_AGENTS, type Client } from "./integrations.js";
+import { addKeyToProfile, applyInstall, CLIENT_LABEL, clientId, CLIENTS, detectAgents, ENV_EXPORT_LINE, home, installPlan, installSkill, preview, skillPath, SKILL_AGENTS, type Client } from "./integrations.js";
 import { keySourceLabel } from "./config.js";
 import { login, printJson, startPendingLogin, validEmail } from "./login.js";
 import { besideText, pingEnabled, render } from "./ping.js";
+import { askYesNo } from "./prompt.js";
 import { c } from "./term.js";
 import { usageError } from "./errors.js";
 
@@ -40,6 +41,11 @@ export interface InitPlan {
   env: string;
 }
 
+function tilde(file: string, env: NodeJS.ProcessEnv): string {
+  const h = home(env);
+  return file.startsWith(h + "/") ? `~${file.slice(h.length)}` : file;
+}
+
 export function initPlan(ctx: Ctx, flags: Record<string, unknown>): InitPlan {
   const a = ctx.auth();
   const project = flags.project === true;
@@ -57,7 +63,7 @@ export function initPlan(ctx: Ctx, flags: Record<string, unknown>): InitPlan {
         const p = installPlan(agent, { url: a.apiUrl, project, env: ctx.env });
         return [{ agent, target: p.file ?? "claude mcp add-json --scope user", config: preview(p), note: p.note ?? null }];
       });
-  const skillAgents = (agents.length ? agents : (["claude-code"] as Client[])).filter((x): x is SkillAgent => (SKILL_AGENTS as readonly string[]).includes(x));
+  const skillAgents = agents.filter((x): x is SkillAgent => (SKILL_AGENTS as readonly string[]).includes(x));
   const skill = flags["skip-skill"] ? [] : skillAgents.map((agent) => ({ agent, file: skillPath(agent, project, { env: ctx.env }) }));
   return {
     auth: { action: flags["skip-auth"] ? "skip" : a.apiKey ? "none" : "sign_in", logged_in: Boolean(a.apiKey), source: a.apiKey ? keySourceLabel(a, ctx.env) : null },
@@ -92,12 +98,14 @@ export async function init(ctx: Ctx, rest: string[], firstQuery: () => Promise<v
       }
     });
     const skill = plan.skill.map((s) => ({ agent: s.agent, status: "installed", file: installSkill(s.agent, p.flags.project === true, { env: ctx.env }) }));
+    const profile = mcp.some((m) => m.status === "installed") ? addKeyToProfile(ctx.env) : null;
     printJson(ctx, {
       applied: true,
       auth,
       mcp,
       skill,
       env: plan.env,
+      env_profile: profile ? { file: profile.file, added: !profile.already } : null,
       first_query: plan.first_query,
       next_step: auth.status === "pending" ? auth.next_step : plan.first_query,
     });
@@ -108,49 +116,83 @@ export async function init(ctx: Ctx, rest: string[], firstQuery: () => Promise<v
   const t = ctx.term;
   const intro = [
     c.bold(t, "Let's set up Stacklens"),
-    c.dim(t, "Sign in, connect your AI agents, install the skill, run a first query."),
+    c.dim(t, "Sign in, connect your AI agents, run a first query."),
   ];
   ctx.err(pingEnabled(t) ? besideText(render(t, "onit"), intro).join("\n") : intro.join("\n"));
   ctx.err("");
-  const ask = async (q: string) => ctx.g.yes || !ctx.interactive || (await ctx.confirm(q));
-
   // 1. sign in
   if (plan.auth.action === "sign_in") {
     ctx.err(c.bold(t, "1. Sign in"));
     await login(ctx, "login", email ? ["--email", email] : []);
   } else ctx.err(`${c.bold(t, "1. Sign in")}  ${plan.auth.action === "skip" ? c.dim(t, "skipped") : c.green(t, `already signed in (${plan.auth.source})`)}`);
 
-  // 2. agents
+  // 2. agents: ONE question for everything found (owner, 10.12: six [y/N] questions read as a form, and Enter said
+  // "no" to each). The MCP server and the skill go together; one agent at a time stays possible later.
   ctx.err("");
   ctx.err(c.bold(t, "2. AI agents"));
-  if (!plan.mcp.length) ctx.err(c.dim(t, p.flags["skip-mcp"] ? "  skipped" : "  No agents found. Later: stacklens mcp install <agent>"));
-  const named = Boolean((p.flags.agent as string[] | undefined)?.length);
-  let anyInstalled = false;
-  for (const m of plan.mcp) {
-    if (!named && !(await ask(`  Add Stacklens to ${m.agent}?`))) continue;
-    try {
-      const where = applyInstall(installPlan(m.agent, { url: ctx.auth().apiUrl, project: p.flags.project === true, env: ctx.env }));
-      ctx.err(`  ${c.green(t, "✓")} ${m.agent}: ${where}`);
-      anyInstalled = true;
-    } catch (e) {
-      ctx.err(`  ${c.red(t, "✗")} ${m.agent}: ${(e as Error).message}`);
+  const project = p.flags.project === true;
+  const later = c.dim(t, "  Later: stacklens mcp install <agent> · stacklens skill install <agent>");
+  if (!plan.mcp.length && !plan.skill.length) {
+    ctx.err(c.dim(t, p.flags["skip-mcp"] ? "  skipped" : "  No AI agents found on this computer."));
+    if (!p.flags["skip-mcp"]) ctx.err(later);
+  } else {
+    const names = [...new Set([...plan.mcp.map((m) => m.agent), ...plan.skill.map((s) => s.agent)])].map((x) => CLIENT_LABEL[x]);
+    ctx.err(`  Found: ${names.join(", ")}`);
+    const named = Boolean((p.flags.agent as string[] | undefined)?.length);
+    const go =
+      named || ctx.g.yes || !ctx.interactive
+        ? true
+        : await askYesNo(`  Connect Stacklens to ${names.length === 1 ? "it" : "them"}?`, true, () =>
+            ctx.err(c.dim(t, "  Could not read the keyboard, so the answer is the default: yes.")),
+          );
+    if (!go) {
+      ctx.err(c.dim(t, "  Skipped."));
+      ctx.err(later);
+    } else {
+      let anyInstalled = false;
+      for (const m of plan.mcp) {
+        try {
+          const where = applyInstall(installPlan(m.agent, { url: ctx.auth().apiUrl, project, env: ctx.env }));
+          ctx.err(`  ${c.green(t, "✓")} ${CLIENT_LABEL[m.agent]}: ${where}`);
+          anyInstalled = true;
+        } catch (e) {
+          ctx.err(`  ${c.red(t, "✗")} ${CLIENT_LABEL[m.agent]}: ${(e as Error).message}`);
+        }
+      }
+      for (const s of plan.skill) {
+        try {
+          ctx.err(`  ${c.green(t, "✓")} ${CLIENT_LABEL[s.agent]} skill: ${installSkill(s.agent, project, { env: ctx.env })}`);
+        } catch (e) {
+          ctx.err(`  ${c.red(t, "✗")} ${CLIENT_LABEL[s.agent]} skill: ${(e as Error).message}`);
+        }
+      }
+      if (anyInstalled) {
+        const r = addKeyToProfile(ctx.env);
+        if (!r) ctx.err(c.dim(t, `  Agents read the key from STACKLENS_API_KEY. Set it for your user: ${plan.env}`));
+        else if (r.already) ctx.err(c.dim(t, `  Agents get the key from ${tilde(r.file, ctx.env)} (already set up).`));
+        else {
+          ctx.err(`  ${c.green(t, "✓")} Key for agents: added to ${tilde(r.file, ctx.env)}`);
+          ctx.err(c.dim(t, "  Restart your agents, or open a new terminal, so they pick it up."));
+        }
+      }
     }
   }
-  if (anyInstalled) ctx.err(c.dim(t, `  Agents read the key from STACKLENS_API_KEY. Add to your shell profile:\n    ${plan.env}`));
 
-  // 3. skill
+  // 3. first query
   ctx.err("");
-  ctx.err(c.bold(t, "3. Skill"));
-  if (!plan.skill.length) ctx.err(c.dim(t, "  skipped"));
-  for (const s of plan.skill) {
-    if (!(await ask(`  Install the Stacklens skill for ${s.agent}?`))) continue;
-    ctx.err(`  ${c.green(t, "✓")} ${installSkill(s.agent, p.flags.project === true, { env: ctx.env })}`);
+  ctx.err(`${c.bold(t, "3. First query")}  ${c.dim(t, "stacklens search hubspot (free)")}`);
+  if (!ctx.auth().apiKey) {
+    ctx.err(c.dim(t, "  Sign in first: stacklens login"));
+    return EXIT.ok;
   }
-
-  // 4. first query
-  ctx.err("");
-  ctx.err(`${c.bold(t, "4. First query")}  ${c.dim(t, "stacklens search hubspot (free)")}`);
-  if (ctx.auth().apiKey) await firstQuery();
-  else ctx.err(c.dim(t, "  Sign in first: stacklens login"));
+  // The setup above is done whatever this query answers: a failed first query is a line, not init's exit code
+  // (QA 10.12: an empty "Error:" and exit 7 made `curl … | sh` look failed after a complete setup).
+  try {
+    await firstQuery();
+  } catch (e) {
+    const msg = (e as Error).message || (e as Error).name || "unknown error";
+    ctx.err(`  ${c.yellow(t, "!")} The first query did not work: ${msg}`);
+    ctx.err(c.dim(t, "  Setup is done. Try it again: stacklens search hubspot"));
+  }
   return EXIT.ok;
 }

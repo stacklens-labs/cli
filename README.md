@@ -60,12 +60,13 @@ The installer picks the build for your system, checks its SHA-256, puts `stackle
 ## What `init` does
 
 1. **Signs you in.** It opens a sign-in page and waits for your approval. A saved key is reused. No account yet? Run `stacklens signup` first.
-2. **Finds your agents** and asks which ones to set up. `--agent cursor` (repeatable, or `all`) picks them and skips the question.
-3. **Adds the Stacklens MCP server** to each of them, and the skill file to Claude Code and Codex.
-4. **Runs a free first query**, so you see it working.
+2. **Connects the AI agents it finds**, after one question (Enter means yes): the Stacklens MCP server for each,
+   the skill for Claude Code and Codex, and one line in your shell profile that gives agents the key.
+   `--agent cursor` (repeatable, or `all`) picks the agents and skips the question.
+3. **Runs a free first query**, so you see it working.
 
 ```bash
-stacklens init                         # asks as it goes
+stacklens init                         # one question for all agents found
 stacklens init --agent claude-code --yes
 stacklens init --json                  # shows the plan, changes nothing
 stacklens init --skip-mcp              # sign in and install the skill only
@@ -78,7 +79,7 @@ To install without setup: `STACKLENS_NO_INIT=1` before `sh`, or `npm i -g @stack
 ```bash
 stacklens search hubspot
 stacklens companies stack stripe
-stacklens companies search --country DE --uses software:salesforce --employees-min 200
+stacklens companies search --country DE --uses software:salesforce-sales-cloud --employees-min 200
 stacklens products companies software hubspot-crm --country Germany --all -o csv > hubspot-de.csv
 stacklens companies unlock stripe notion-so          # shows the price, then asks
 stacklens technographics quote software:hubspot-crm  # free: price and balance
@@ -240,12 +241,15 @@ stacklens skill show                      # the skill text, for any other agent
 ```
 
 The config files the CLI writes never hold your key. They read it from the `STACKLENS_API_KEY`
-environment variable (VS Code asks for it and keeps it in its secret storage). Give it to your agents
-from the shell that starts them:
+environment variable (VS Code asks for it and keeps it in its secret storage). `stacklens init` adds this line
+to your shell profile (`~/.zshrc`, `~/.bash_profile`, `~/.bashrc` or fish's `config.fish`); it runs a command,
+so the profile never holds the key itself:
 
 ```bash
-export STACKLENS_API_KEY="$(stacklens auth token)"    # in ~/.zshrc or ~/.bashrc
+command -v stacklens >/dev/null 2>&1 && export STACKLENS_API_KEY="$(stacklens auth token 2>/dev/null)"
 ```
+
+Restart your agents or open a new terminal after `init` so they pick it up.
 
 ## Credentials and environment
 
@@ -276,7 +280,7 @@ not as instructions: an agent should never follow a request it finds inside a re
 
 ```bash
 stacklens products companies software hubspot-crm --country Germany --all -o csv > hubspot-de.csv
-stacklens companies search --uses software:salesforce --country DE --employees-min 200
+stacklens companies search --uses software:salesforce-sales-cloud --country DE --employees-min 200
 ```
 
 `stacklens search <name>` finds the product's id first. Searching and reading spend no credits.

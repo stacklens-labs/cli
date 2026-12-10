@@ -7,7 +7,7 @@
  */
 import { GLOBAL_FLAGS, didYouMean, parseFlags, splitCommand } from "./args.js";
 import { BUILTIN_SPECS, findBuiltin } from "./builtins.js";
-import { allPaths, COMMANDS, commandsUnder, findCommand, GROUP_SUMMARY, RAW_ONLY, type CommandDef } from "./commands.js";
+import { allPaths, COMMANDS, commandsUnder, findCommand, GROUP_SUMMARY, humanizeToolNames, RAW_ONLY, type CommandDef } from "./commands.js";
 import { complete, completionScript } from "./completion.js";
 import { maskKey } from "./config.js";
 import { globalsFrom, makeCtx, type Ctx } from "./context.js";
@@ -109,8 +109,11 @@ function report(e: unknown, ctx: Ctx | undefined, argv: string[], over: Partial<
     if (!(e instanceof CliError) || ctx?.g.debug) err(String((e as Error)?.stack ?? e));
     return ce.exitCode;
   }
-  err(t ? c.red(t, `Error: ${ce.message}`) : `Error: ${ce.message}`);
-  if (ce.hint) err(t ? c.dim(t, ce.hint) : ce.hint);
+  // A person reads command names, not MCP tool names (QA 10.12: "Find the slug with `stacklens_search`").
+  const message = humanizeToolNames(ce.message.trim() || `Something went wrong (exit ${ce.exitCode}).`);
+  const hint = ce.hint ? humanizeToolNames(ce.hint) : undefined;
+  err(t ? c.red(t, `Error: ${message}`) : `Error: ${message}`);
+  if (hint) err(t ? c.dim(t, hint) : hint);
   if (ctx?.g.debug && (ce.details || !(e instanceof CliError))) err(e instanceof CliError ? JSON.stringify(ce.details, null, 2) : String((e as Error)?.stack ?? e));
   return ce.exitCode;
 }
@@ -363,7 +366,7 @@ async function welcome(ctx: Ctx): Promise<number> {
     "",
     c.bold(t, "Try"),
     `  ${c.cyan(t, "stacklens search hubspot")}`,
-    `  ${c.cyan(t, "stacklens companies search --country DE --uses software:salesforce")}`,
+    `  ${c.cyan(t, "stacklens companies search --country DE --uses software:salesforce-sales-cloud")}`,
     `  ${c.cyan(t, "stacklens products companies technology kubernetes --all -o csv")}`,
     `  ${c.cyan(t, "stacklens companies stack stripe")}`,
     `  ${c.cyan(t, "stacklens init")}  ${c.dim(t, "connect your AI agents")}`,

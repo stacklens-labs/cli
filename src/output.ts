@@ -6,6 +6,7 @@
  * ALWAYS present in json/jsonl/yaml output when the server returned them — `--quiet` never hides it.
  */
 import { c, displayWidth, padEnd, stripAnsi, truncate, type Term } from "./term.js";
+import { commandForHint } from "./commands.js";
 import { usageError } from "./errors.js";
 
 export type Format = "json" | "jsonl" | "csv" | "yaml" | "table";
@@ -27,6 +28,9 @@ export interface Shaped {
   /** The answer without envelope fields (data stays). */
   body: unknown;
   meta: Meta;
+  /** A grouped answer (`search`: `data.companies = {total, data: […]}`, …), one entry per group. `rows` then holds
+   *  every group's rows in one list, for csv and jsonl. */
+  groups?: Array<{ key: string; total: number | undefined; rows: Record<string, unknown>[] }>;
 }
 
 const META_KEYS = ["usage", "request_id", "rate_limit"];
@@ -49,13 +53,31 @@ export function shape(payload: unknown): Shaped {
   for (const [k, v] of Object.entries(p)) if (!META_KEYS.includes(k)) body[k] = v;
   const isRows = (v: unknown) => Array.isArray(v) && v.every((r) => r && typeof r === "object" && !Array.isArray(r));
   let rows: Record<string, unknown>[] | null = null;
-  if ("data" in body) rows = isRows(body.data) ? (body.data as Record<string, unknown>[]) : null;
+  let groups: Shaped["groups"];
+  if ("data" in body) {
+    rows = isRows(body.data) ? (body.data as Record<string, unknown>[]) : null;
+    // `{data: {companies: {total, data: [...]}, software: {...}}}`: a table per group (QA 10.12: the terminal showed
+    // "companies total=1059" and not one name).
+    const d = body.data;
+    if (!rows && d && typeof d === "object" && !Array.isArray(d)) {
+      const entries = Object.entries(d as Record<string, unknown>).filter(
+        ([, v]) => v && typeof v === "object" && !Array.isArray(v) && isRows((v as Record<string, unknown>).data),
+      );
+      if (entries.length && entries.length === Object.keys(d as object).length) {
+        groups = entries.map(([key, v]) => {
+          const g = v as Record<string, unknown>;
+          return { key, total: typeof g.total === "number" ? g.total : undefined, rows: g.data as Record<string, unknown>[] };
+        });
+        rows = groups.flatMap((g) => g.rows);
+      }
+    }
+  }
   else {
     // No `data`: a body with exactly ONE list of records (docs `hits`, `pages`, `methods`) is that list.
     const lists = Object.keys(body).filter((k) => isRows(body[k]) && (body[k] as unknown[]).length > 0);
     if (lists.length === 1) rows = body[lists[0]!] as Record<string, unknown>[];
   }
-  return { rows, body, meta };
+  return groups ? { rows, body, meta, groups } : { rows, body, meta };
 }
 
 export function getPath(obj: unknown, path: string): unknown {
@@ -71,14 +93,33 @@ export function getPath(obj: unknown, path: string): unknown {
   return cur;
 }
 
+/** `--select name` on one record: the field is under `data` (`companies get` → `{data: {name}}`), and the person
+ *  should not have to know the envelope (QA 10.12: `--select name` printed only `_meta`). */
+export function getField(body: unknown, path: string): unknown {
+  const v = getPath(body, path);
+  if (v !== undefined) return v;
+  const d = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>).data : undefined;
+  return d && typeof d === "object" && !Array.isArray(d) ? getPath(d, path) : undefined;
+}
+
 export function selectRows(rows: Record<string, unknown>[], select: string[]): Record<string, unknown>[] {
   return rows.map((r) => Object.fromEntries(select.map((p) => [p, getPath(r, p)])));
+}
+
+/** `%D1%8F…` slugs read as text on screen; the data keeps them encoded. */
+function readable(s: string): string {
+  if (!/%[0-9A-Fa-f]{2}/.test(s)) return s;
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 /** Short human form of any value, for table cells. */
 export function summarize(v: unknown, max = 60): string {
   if (v === null || v === undefined) return "";
-  if (typeof v === "string") return v.replace(/\s+/g, " ");
+  if (typeof v === "string") return readable(v.replace(/\s+/g, " "));
   if (typeof v === "number") return Number.isInteger(v) && Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v);
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (Array.isArray(v)) {
@@ -95,6 +136,11 @@ export function summarize(v: unknown, max = 60): string {
     return `[${v.length} items]`;
   }
   if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if (typeof o.tool === "string" && (o.args === undefined || (o.args && typeof o.args === "object"))) {
+      const cmd = commandForHint(o as { tool: string; args?: Record<string, unknown> });
+      if (cmd) return cmd;
+    }
     const name = pickName(v);
     if (name) return name;
     const keys = Object.keys(v as object);
@@ -115,10 +161,20 @@ function pickName(x: unknown): string | undefined {
   return undefined;
 }
 
-const PRIORITY = ["name", "company_name", "title", "product_name", "slug", "company_slug", "catalog_type", "value", "count"];
+const PRIORITY = ["name", "company_name", "title", "product_name", "slug", "company_slug", "catalog_type", "value", "count", "hq_country", "industry", "employee_count", "category_l1", "vendor_name", "company_count"];
 const isIdCol = (k: string) => k === "id" || k.endsWith("_id") || k === "uuid" || k.endsWith("_ids");
 /** Columns that rarely help at a glance; still in JSON. */
-const NOISY = new Set(["next", "description", "logo_url", "logo", "url_refresh", "links", "_links"]);
+const NOISY = new Set(["next", "actions", "description", "logo_url", "logo", "url_refresh", "links", "_links"]);
+/** Navigation hints for agents: kept in JSON, not in a spreadsheet. */
+const CSV_SKIP = new Set(["next", "actions", "links", "_links"]);
+
+/** A table cell: ids stay as the server wrote them (594773, not 594,773). */
+function cell(k: string, v: unknown): string {
+  if (isIdCol(k) && typeof v === "number") return String(v);
+  return summarize(v);
+}
+
+const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
 export function columnsOf(rows: Record<string, unknown>[]): string[] {
   const seen: string[] = [];
@@ -136,8 +192,9 @@ export function columnsOf(rows: Record<string, unknown>[]): string[] {
 /** Aligned table cut to the terminal width. Columns that do not fit are dropped and named. */
 export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: string[]): string {
   if (!rows.length) return c.dim(t, "No results.");
-  const cols = columns ?? columnsOf(rows).filter((k) => !NOISY.has(k));
-  const cells = rows.map((r) => cols.map((k) => summarize(columns ? getPath(r, k) : r[k])));
+  // Columns empty in every row (a locked company's label) say nothing; they stay in JSON.
+  const cols = columns ?? columnsOf(rows).filter((k) => !NOISY.has(k) && rows.some((r) => !isEmpty(r[k])));
+  const cells = rows.map((r) => cols.map((k) => cell(k, columns ? getPath(r, k) : r[k])));
   const MAX_COL = 48;
   const widths = cols.map((k, i) => Math.min(MAX_COL, Math.max(displayWidth(k), ...cells.map((row) => displayWidth(row[i]!)))));
   // Fit: keep columns left to right while they fit; shrink the widest kept column last.
@@ -166,7 +223,10 @@ export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: 
       .join(" ".repeat(gap))
       .replace(/\s+$/, "");
   const out = [line(cols, true), ...cells.map((r) => line(r, false))];
-  if (dropped.length) out.push(c.dim(t, `(${dropped.length} more column${dropped.length > 1 ? "s" : ""}: ${dropped.join(", ")} — use --select or -o json)`));
+  if (dropped.length) {
+    const named = dropped.slice(0, 5).join(", ") + (dropped.length > 5 ? ", …" : "");
+    out.push(c.dim(t, truncate(`${dropped.length} more column${dropped.length > 1 ? "s" : ""} (${named}): --select or -o json`, t.columns)));
+  }
   return out.join("\n");
 }
 
@@ -182,19 +242,26 @@ export function renderRecord(obj: Record<string, unknown>, t: Term, indent = "")
       lines.push(renderRecord(v as Record<string, unknown>, t, indent + "  "));
       continue;
     }
-    const val = truncate(summarize(v, Math.max(20, t.columns - w - 4 - indent.length)), Math.max(10, t.columns - w - 3 - indent.length));
+    const val = truncate(isIdCol(k) && typeof v === "number" ? String(v) : summarize(v, Math.max(20, t.columns - w - 4 - indent.length)), Math.max(10, t.columns - w - 3 - indent.length));
     lines.push(`${indent}${c.dim(t, padEnd(k, w))}  ${isIdCol(k) ? c.dim(t, val) : val}`);
   }
   return lines.join("\n");
 }
 
 export function csvCell(v: unknown): string {
-  const s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  const s =
+    v === null || v === undefined
+      ? ""
+      : Array.isArray(v) && v.every((x) => x === null || typeof x !== "object")
+        ? v.join("; ")
+        : typeof v === "object"
+          ? JSON.stringify(v)
+          : String(v);
   return /[",\n\r]/.test(s) || /^[=+\-@\t]/.test(s) ? `"${(/^[=+\-@\t]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(rows: Record<string, unknown>[], columns?: string[]): string {
-  const cols = columns ?? columnsOf(rows);
+  const cols = columns ?? columnsOf(rows).filter((k) => !CSV_SKIP.has(k));
   const out = [cols.map(csvCell).join(",")];
   for (const r of rows) out.push(cols.map((k) => csvCell(columns ? getPath(r, k) : r[k])).join(","));
   return out.join("\n");
@@ -251,19 +318,19 @@ export function formatOutput(s: Shaped, o: FormatOptions): string {
   switch (o.format) {
     case "json": {
       let body: unknown = s.body;
-      if (sel) body = rows ? { data: rows } : Object.fromEntries(sel.map((p) => [p, getPath(s.body, p)]));
+      if (sel) body = rows ? { data: rows } : Object.fromEntries(sel.map((p) => [p, getField(s.body, p)]));
       if (body && typeof body === "object" && !Array.isArray(body)) return JSON.stringify({ ...body, ...(hasMeta(s.meta) ? { _meta: s.meta } : {}) }, null, 2);
       return JSON.stringify(hasMeta(s.meta) ? { data: body, _meta: s.meta } : body, null, 2);
     }
     case "jsonl": {
-      const list = rows ?? [sel ? Object.fromEntries(sel.map((p) => [p, getPath(s.body, p)])) : s.body];
+      const list = rows ?? [sel ? Object.fromEntries(sel.map((p) => [p, getField(s.body, p)])) : s.body];
       const lines = list.map((r) => JSON.stringify(r));
       if (hasMeta(s.meta)) lines.push(JSON.stringify({ _meta: s.meta }));
       return lines.join("\n");
     }
     case "yaml": {
       let body: unknown = s.body;
-      if (sel) body = rows ? { data: rows } : Object.fromEntries(sel.map((p) => [p, getPath(s.body, p)]));
+      if (sel) body = rows ? { data: rows } : Object.fromEntries(sel.map((p) => [p, getField(s.body, p)]));
       const obj = body && typeof body === "object" && !Array.isArray(body) ? { ...body } : { data: body };
       return toYaml(hasMeta(s.meta) ? { ...obj, _meta: s.meta } : obj);
     }
@@ -274,11 +341,27 @@ export function formatOutput(s: Shaped, o: FormatOptions): string {
       throw usageError("This answer is not a table; use -o json or -o yaml.");
     }
     case "table": {
+      if (s.groups && !sel) {
+        const parts: string[] = [];
+        for (const g of s.groups) {
+          const title = g.key.charAt(0).toUpperCase() + g.key.slice(1);
+          const count = g.total !== undefined ? ` ${c.dim(o.term, `${g.rows.length} of ${g.total.toLocaleString("en-US")}`)}` : "";
+          parts.push(`${c.bold(o.term, title)}${count}`);
+          // The group title already says what each row is.
+          const rows = g.rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== "type" && k !== "catalog_type")));
+          parts.push(rows.length ? renderTable(rows, o.term) : c.dim(o.term, "No results."));
+          parts.push("");
+        }
+        return parts.join("\n").replace(/\n+$/, "");
+      }
       if (rows) {
         const lines = [renderTable(rows, o.term, sel)];
         const b = s.body as Record<string, unknown>;
         const total = typeof b.total === "number" ? b.total : undefined;
-        if (total !== undefined && total > rows.length) lines.push(c.dim(o.term, `Showing ${rows.length} of ${total.toLocaleString("en-US")}. Next page: --page N, everything: --all.`));
+        // A locked company shows a few rows and cannot be paged: say why, not "--page N" (QA 10.12).
+        const note = ["locked_note", "note"].map((k) => b[k]).find((x) => typeof x === "string" && x.trim()) as string | undefined;
+        if (b.locked === true && note) lines.push(c.yellow(o.term, note));
+        else if (total !== undefined && total > rows.length) lines.push(c.dim(o.term, `Showing ${rows.length} of ${total.toLocaleString("en-US")}. Next page: --page N, everything: --all.`));
         else if (b.has_more === true) lines.push(c.dim(o.term, `More rows available: --all, or follow next_cursor with --cursor.`));
         return lines.join("\n");
       }

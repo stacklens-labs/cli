@@ -1,0 +1,179 @@
+/**
+ * Findings of the macOS QA run of 0.1.2 (10.12.2026, TASK-4060), one test per finding that code can hold.
+ */
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { commandForHint, humanizeToolNames } from "../src/commands.js";
+import { COUNTRY_BY_CODE, countryNames } from "../src/countries.js";
+import { addKeyToProfile, shellProfile } from "../src/integrations.js";
+import { formatOutput, shape } from "../src/output.js";
+import { stripAnsi } from "../src/term.js";
+import { fakeFetch, pipeTerm, run, tmpEnv, ttyTerm, type Call } from "./helpers.js";
+
+describe("country codes become the names the API filters by", () => {
+  it("--country DE is Germany; codes inside filters too; other keys and unknown codes are left alone", () => {
+    expect(countryNames({ country: "DE", q: "DE", employees_min: 200 })).toEqual({ country: "Germany", q: "DE", employees_min: 200 });
+    expect(countryNames({ filters: { company_hq_country: ["fr", "Germany"], industry: "IT" } })).toEqual({
+      filters: { company_hq_country: ["France", "Germany"], industry: "IT" },
+    });
+    expect(countryNames({ filters: { job_postings: { country_en: ["US"] } } })).toEqual({ filters: { job_postings: { country_en: ["United States"] } } });
+    expect(countryNames({ country: "XX" })).toEqual({ country: "XX" });
+  });
+  it("uses the corpus spelling, not the ISO one", () => {
+    expect(COUNTRY_BY_CODE.CZ).toBe("Czech Republic");
+    expect(COUNTRY_BY_CODE.TR).toBe("Turkey");
+    expect(COUNTRY_BY_CODE.GB).toBe("United Kingdom");
+    expect(COUNTRY_BY_CODE.UK).toBe("United Kingdom");
+    expect(COUNTRY_BY_CODE.KR).toBe("South Korea");
+  });
+});
+
+const grouped = {
+  data: {
+    companies: {
+      total: 1059,
+      data: [
+        { type: "company", company_slug: "hubspot", name: "HubSpot", hq_country: "United States", next: { tool: "stacklens_get_company", args: { company_slug: "hubspot" } }, actions: { jobs: { tool: "stacklens_company_jobs", args: { company_slug: "hubspot" } } } },
+      ],
+    },
+    software: { total: 343, data: [{ type: "software", catalog_type: "software", slug: "hubspot-crm", name: "HubSpot CRM", master_id: 594773 }] },
+  },
+  types: ["company", "software"],
+};
+
+describe("a grouped answer (search) shows its rows", () => {
+  it("table: one titled table per group with the names in it, not 'companies total=1059'", () => {
+    const out = stripAnsi(formatOutput(shape(grouped), { format: "table", term: ttyTerm({ columns: 100 }) }));
+    expect(out).toContain("Companies 1 of 1,059");
+    expect(out).toContain("HubSpot");
+    expect(out).toContain("Software 1 of 343");
+    expect(out).toContain("HubSpot CRM");
+    expect(out).not.toContain("total=");
+  });
+  it("csv: every group's rows, no JSON cells from agent hints", () => {
+    const csv = formatOutput(shape(grouped), { format: "csv", term: pipeTerm() });
+    const lines = csv.split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).not.toMatch(/\bnext\b|\bactions\b/);
+    expect(csv).not.toContain("{");
+    expect(csv).toContain("HubSpot CRM");
+  });
+});
+
+describe("tables", () => {
+  it("ids keep their digits, empty columns go, a locked company says why instead of '--page N'", () => {
+    const body = {
+      data: [
+        { product_name: "Python", master_id: 594773, label: null, has_vacancy: null },
+        { product_name: "SQL", master_id: 12345, label: null, has_vacancy: null },
+      ],
+      total: 10, locked: true, locked_note: "Unlock the company to see all 10 rows.",
+    };
+    const out = stripAnsi(formatOutput(shape(body), { format: "table", term: ttyTerm({ columns: 100 }) }));
+    expect(out).toContain("594773");
+    expect(out).not.toContain("594,773");
+    expect(out.split("\n")[0]).not.toMatch(/label|has_vacancy/);
+    expect(out).toContain("Unlock the company to see all 10 rows.");
+    expect(out).not.toContain("--page N");
+  });
+  it("the list of columns that did not fit stays one short line", () => {
+    const row = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`a_rather_long_column_name_${i}`, "value"]));
+    const out = stripAnsi(formatOutput(shape({ data: [{ name: "x", ...row }] , total: 1 }), { format: "table", term: ttyTerm({ columns: 80 }) }));
+    const last = out.split("\n").find((l) => /more columns/.test(l))!;
+    expect(last.length).toBeLessThanOrEqual(80);
+  });
+  it("a percent-encoded slug reads as text in a table", () => {
+    const out = stripAnsi(formatOutput(shape({ data: [{ name: "Яндекс", company_slug: "%D1%8F%D0%BD%D0%B4%D0%B5%D0%BA%D1%81" }] }), { format: "table", term: ttyTerm({ columns: 80 }) }));
+    expect(out).toContain("яндекс");
+  });
+});
+
+describe("--select on one record reaches into data", () => {
+  it("json: --select name gives the name, under the name the person typed", () => {
+    const s = shape({ data: { name: "Stripe", hq_country: "United States" }, usage: { credits_charged: 0, credits_balance: 5 } });
+    const j = JSON.parse(formatOutput(s, { format: "json", select: ["name"], term: pipeTerm() }));
+    expect(j.name).toBe("Stripe");
+    expect(j._meta.credits_balance).toBe(5);
+  });
+});
+
+describe("agent hints and messages read as commands", () => {
+  it("{tool, args} → the command a person types", () => {
+    expect(commandForHint({ tool: "stacklens_get_company", args: { company_slug: "hubspot" } })).toBe("stacklens companies get hubspot");
+    expect(commandForHint({ tool: "stacklens_get_product", args: { catalog_type: "vendor", slug: "hubspot" } })).toBe("stacklens products get vendor hubspot");
+    expect(commandForHint({ tool: "stacklens_unlock_company", args: { company_slug: "acme" } })).toBe("stacklens companies unlock acme");
+    expect(commandForHint({ tool: "stacklens_no_such_tool", args: {} })).toBeUndefined();
+  });
+  it("tool names in server messages become commands", () => {
+    expect(humanizeToolNames('No technology with slug "x". Find the slug with `stacklens_search`.')).toBe('No technology with slug "x". Find the slug with `stacklens search`.');
+    expect(humanizeToolNames("it cannot run stacklens_quote_technographics.")).toBe("it cannot run `stacklens technographics quote`.");
+  });
+});
+
+describe("the key line for agents in the shell profile", () => {
+  const home = () => mkdtempSync(join(tmpdir(), "sl-prof-"));
+  it("zsh: ~/.zshrc, a command and never the key, written once", () => {
+    const h = home();
+    const env = { HOME: h, SHELL: "/bin/zsh" };
+    writeFileSync(join(h, ".zshrc"), "export PATH=\"$HOME/.local/bin:$PATH\"");
+    expect(addKeyToProfile(env)).toEqual({ file: join(h, ".zshrc"), already: false });
+    expect(addKeyToProfile(env)).toEqual({ file: join(h, ".zshrc"), already: true });
+    const text = readFileSync(join(h, ".zshrc"), "utf8");
+    expect(text.match(/STACKLENS_API_KEY=/g)).toHaveLength(1);
+    expect(text).toContain('export STACKLENS_API_KEY="$(stacklens auth token 2>/dev/null)"');
+    expect(text).not.toMatch(/sk_live_|sl_/);
+    expect(text.startsWith('export PATH="$HOME/.local/bin:$PATH"\n')).toBe(true);
+  });
+  it("fish gets fish syntax; an unknown shell gets ~/.profile", () => {
+    const h = home();
+    expect(shellProfile({ HOME: h, SHELL: "/usr/bin/fish" })?.line).toMatch(/^command -q stacklens; and set -gx STACKLENS_API_KEY/);
+    expect(shellProfile({ HOME: h, SHELL: "/bin/dash" })?.file).toBe(join(h, ".profile"));
+    expect(existsSync(join(h, ".profile"))).toBe(false);
+  });
+});
+
+describe("a terminal that cannot be read", () => {
+  afterEach(() => vi.resetModules());
+  it("after the first failure every question takes its default at once, and says so", async () => {
+    const p = await import("../src/prompt.js");
+    p.markStdinBroken();
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const said: string[] = [];
+    try {
+      expect(await p.askYesNo("  Connect?", true, () => said.push("default"))).toBe(true);
+      expect(await p.askYesNo("Spend 10 credits?", false)).toBe(false);
+    } finally {
+      write.mockRestore();
+    }
+    expect(said).toEqual(["default"]);
+  });
+});
+
+describe("through the real command path", () => {
+  it("`companies search --country DE` sends Germany", async () => {
+    const calls: Call[] = [];
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const r = await run(["companies", "search", "--country", "DE", "--json"], { env, fetchImpl: fakeFetch({ stacklens_search_companies: { data: [], total: 0 } }, calls) });
+    expect(r.code).toBe(0);
+    expect(calls.find((c) => c.tool === "stacklens_search_companies")?.args).toMatchObject({ country: "Germany" });
+  });
+  it("a terminal error names the command, not the MCP tool", async () => {
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = fakeFetch({ stacklens_get_product: { error: { code: "product_not_found", type: "not_found", message: "No software with slug \"x\". Find it with `stacklens_find_product`." } } });
+    const r = await run(["products", "get", "software", "x"], { env, fetchImpl: f, term: ttyTerm() });
+    expect(r.code).not.toBe(0);
+    expect(stripAnsi(r.err)).toContain("`stacklens products find`");
+    expect(r.err).not.toContain("stacklens_find_product");
+  });
+  it("init --yes --json also puts the key line in the shell profile", async () => {
+    const h = mkdtempSync(join(tmpdir(), "sl-init-")); // never the real home: init writes agent configs and the profile
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv", SHELL: "/bin/zsh", HOME: h, USERPROFILE: h });
+    const r = await run(["init", "--agent", "cursor", "--yes", "--json", "--skip-auth"], { env, fetchImpl: fakeFetch({}) });
+    const j = JSON.parse(r.out);
+    expect(j.env_profile).toMatchObject({ added: true });
+    expect(j.env_profile.file).toBe(join(h, ".zshrc"));
+    expect(readFileSync(j.env_profile.file, "utf8")).toContain("STACKLENS_API_KEY=");
+  });
+});

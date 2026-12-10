@@ -7,7 +7,7 @@
  * 0600 credentials file; `stacklens auth token` prints it for the shell that starts the agent.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { CliError, EXIT, usageError } from "./errors.js";
@@ -18,6 +18,11 @@ export type Client = (typeof CLIENTS)[number];
 
 /** Older or shorter names people type. */
 const CLIENT_ALIASES: Record<string, Client> = { claude: "claude-code", "claude-desktop-code": "claude-code", code: "vscode", "vs-code": "vscode", "gemini-cli": "gemini" };
+
+/** How a person names each agent on screen. */
+export const CLIENT_LABEL: Record<Client, string> = {
+  "claude-code": "Claude Code", cursor: "Cursor", vscode: "VS Code", windsurf: "Windsurf", codex: "Codex", gemini: "Gemini CLI",
+};
 
 export function clientId(name: string): Client {
   const n = name.toLowerCase();
@@ -109,14 +114,20 @@ function onPath(bin: string, env: NodeJS.ProcessEnv): boolean {
   return (env.PATH ?? "").split(delimiter).some((d) => d && exts.some((e) => existsSync(join(d, bin + e))));
 }
 
+/** A macOS app installed in /Applications or ~/Applications, which an app never opened leaves no config folder for (QA 10.12). */
+function macApp(name: string, env: NodeJS.ProcessEnv): boolean {
+  if (process.platform !== "darwin" || env.STACKLENS_NO_APP_SCAN === "1") return false;
+  return [join("/Applications", `${name}.app`), join(home(env), "Applications", `${name}.app`)].some((p) => existsSync(p));
+}
+
 /** Which agents look installed: their binary on PATH or their config directory in the home. */
 export function detectAgents(env: NodeJS.ProcessEnv = process.env): Array<{ agent: Client; installed: boolean; evidence: string | null }> {
   const h = home(env);
   const probes: Record<Client, Array<[string, () => boolean]>> = {
     "claude-code": [["claude on PATH", () => onPath("claude", env)], ["~/.claude", () => existsSync(join(h, ".claude"))]],
-    cursor: [["cursor on PATH", () => onPath("cursor", env)], ["~/.cursor", () => existsSync(join(h, ".cursor"))]],
-    vscode: [["code on PATH", () => onPath("code", env)], ["VS Code user settings", () => existsSync(vscodeUserDir(env))]],
-    windsurf: [["windsurf on PATH", () => onPath("windsurf", env)], ["~/.codeium/windsurf", () => existsSync(join(h, ".codeium", "windsurf"))]],
+    cursor: [["cursor on PATH", () => onPath("cursor", env)], ["~/.cursor", () => existsSync(join(h, ".cursor"))], ["Cursor.app", () => macApp("Cursor", env)]],
+    vscode: [["code on PATH", () => onPath("code", env)], ["VS Code user settings", () => existsSync(vscodeUserDir(env))], ["Visual Studio Code.app", () => macApp("Visual Studio Code", env)]],
+    windsurf: [["windsurf on PATH", () => onPath("windsurf", env)], ["~/.codeium/windsurf", () => existsSync(join(h, ".codeium", "windsurf"))], ["Windsurf.app", () => macApp("Windsurf", env)]],
     codex: [["codex on PATH", () => onPath("codex", env)], ["~/.codex", () => existsSync(env.CODEX_HOME ?? join(h, ".codex"))]],
     gemini: [["gemini on PATH", () => onPath("gemini", env)], ["~/.gemini", () => existsSync(join(h, ".gemini"))]],
   };
@@ -208,4 +219,36 @@ export function installSkill(agent: (typeof SKILL_AGENTS)[number], project: bool
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, skillText());
   return p;
+}
+
+// ─── the key for agents, in the shell profile ─────────────────────────────────────────────────
+
+/**
+ * The agent configs say `Bearer ${STACKLENS_API_KEY}` and never hold the key itself. `init` used to print the export
+ * line and stop, so after a clean `init` every agent started without the key («Missing environment variables», QA
+ * 10.12). Now the line goes into the shell profile, next to the PATH line the installer wrote. It holds a command, not
+ * the key: profiles get synced and committed; the key stays in ~/.config/stacklens (0600).
+ */
+export function shellProfile(env: NodeJS.ProcessEnv = process.env): { file: string; line: string } | null {
+  if (process.platform === "win32") return null;
+  const h = home(env);
+  const shell = (env.SHELL ?? "").split("/").pop() ?? "";
+  if (shell === "fish") {
+    return { file: join(h, ".config", "fish", "config.fish"), line: `command -q stacklens; and set -gx ${ENV_VAR} (stacklens auth token 2>/dev/null)` };
+  }
+  const line = `command -v stacklens >/dev/null 2>&1 && export ${ENV_VAR}="$(stacklens auth token 2>/dev/null)"`;
+  if (shell === "zsh") return { file: join(h, ".zshrc"), line };
+  if (shell === "bash") return { file: join(h, process.platform === "darwin" ? ".bash_profile" : ".bashrc"), line };
+  return { file: join(h, ".profile"), line };
+}
+
+/** Adds the key line to the shell profile once. Returns the file, and whether it was already there. */
+export function addKeyToProfile(env: NodeJS.ProcessEnv = process.env): { file: string; already: boolean } | null {
+  const p = shellProfile(env);
+  if (!p) return null;
+  const cur = existsSync(p.file) ? readFileSync(p.file, "utf8") : "";
+  if (cur.includes(`${ENV_VAR}=`) || cur.includes(`set -gx ${ENV_VAR}`)) return { file: p.file, already: true };
+  mkdirSync(dirname(p.file), { recursive: true });
+  appendFileSync(p.file, `${cur && !cur.endsWith("\n") ? "\n" : ""}\n# Added by stacklens init: AI agents read the Stacklens key from here\n${p.line}\n`);
+  return { file: p.file, already: false };
 }

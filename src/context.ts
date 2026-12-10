@@ -1,7 +1,7 @@
-import { createInterface } from "node:readline";
 import { resolveAuth, type ResolvedAuth } from "./config.js";
 import { CliError, EXIT } from "./errors.js";
 import type { FetchLike } from "./mcp.js";
+import { ask, askYesNo } from "./prompt.js";
 import { detectTerm, type Term } from "./term.js";
 
 export interface Globals {
@@ -88,26 +88,6 @@ export function globalsFrom(flags: Record<string, boolean | string | string[]>):
 export function makeCtx(g: Globals, over: Partial<Ctx> = {}): Ctx {
   const env = over.env ?? process.env;
   const term = over.term ?? detectTerm({ noColor: g.noColor, quiet: g.quiet, env });
-  const ask = (q: string) =>
-    new Promise<string>((resolve) => {
-      const rl = createInterface({ input: process.stdin, output: process.stderr });
-      // A terminal that cannot be read (stdin closed, or a read error) answers "" — the default — instead of
-      // hanging or crashing the process with an unhandled 'error' (TASK-4058).
-      const fail = () => {
-        process.stderr.write("\n");
-        rl.close();
-      };
-      process.stdin.once("error", fail);
-      rl.once("error", fail); // Bun reports the read error here (TASK-4058)
-      rl.once("close", () => {
-        process.stdin.off("error", fail);
-        resolve("");
-      });
-      rl.question(q, (a) => {
-        resolve(a);
-        rl.close();
-      });
-    });
   const machine = over.machine ?? (g.json || g.output === "json" || !term.isTTY);
   const interactive = over.interactive ?? (term.canPrompt && !machine && !g.noInput);
   const ctx: Ctx = {
@@ -119,7 +99,8 @@ export function makeCtx(g: Globals, over: Partial<Ctx> = {}): Ctx {
     out: (s) => process.stdout.write(s.endsWith("\n") ? s : s + "\n"),
     err: (s) => process.stderr.write(s.endsWith("\n") ? s : s + "\n"),
     fetchImpl: fetch,
-    confirm: async (q) => /^y(es)?$/i.test((await ask(`${q} [y/N] `)).trim()),
+    // Spending and other changes default to "no"; an unreadable terminal is "no" too.
+    confirm: (q) => askYesNo(q, false),
     waitEnter: async (q) => {
       await ask(q);
     },

@@ -14,8 +14,11 @@ interface Check {
 
 export async function doctor(ctx: Ctx): Promise<{ checks: Check[]; ok: boolean }> {
   const checks: Check[] = [];
-  const major = Number(process.versions.node.split(".")[0]);
-  checks.push({ name: "node", status: major >= 18 ? "ok" : "fail", detail: `v${process.versions.node}`, fix: major >= 18 ? undefined : "Install Node.js 18 or newer." });
+  // The standalone binary carries its own runtime; the Node line only means something for the npm install (QA 10.12).
+  if (!process.versions.bun) {
+    const major = Number(process.versions.node.split(".")[0]);
+    checks.push({ name: "node", status: major >= 18 ? "ok" : "fail", detail: `v${process.versions.node}`, fix: major >= 18 ? undefined : "Install Node.js 18 or newer." });
+  }
   checks.push({ name: "cli", status: "ok", detail: `stacklens ${VERSION}` });
 
   const perms = permissionIssues(ctx.env);
