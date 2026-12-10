@@ -188,8 +188,48 @@ type Caller = (name: string, args: Record<string, unknown>) => Promise<Record<st
 /** Prices, checks budget, asks; returns the arguments to actually send. */
 type Guarded = { args: Record<string, unknown> } | { done: Record<string, unknown> };
 
+/**
+ * The scope a spend needs and this key lacks, or null (TASK-4067). Since TASK-4064 a `read` key may PRICE a purchase
+ * (unlock dry run, technographics quote), so the key `stacklens login` approves by default was asked "Unlock 1 company
+ * for 1 credit?" and refused only after "yes". Advisory: unknown scopes, or a tool without `_meta` scope (an older
+ * server), fall through to the old path, and the server still enforces.
+ */
+async function missingScope(ctx: Ctx, plan: Plan, call: Caller): Promise<string | null> {
+  const need = plan.tool._meta?.["ai.stacklens/scope"];
+  if (!need || need === "read") return null;
+  const a = ctx.auth();
+  // A saved login knows its key's scopes; an env key may be any key, so it is asked.
+  let scopes = a.keySource === "profile" && Array.isArray(a.stored.scopes) && a.stored.scopes.length ? a.stored.scopes : undefined;
+  if (!scopes) {
+    try {
+      const r = await call("stacklens_diagnose_access", { what: "account" });
+      const d = (r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data : r) as Record<string, unknown>;
+      const s = (d.key as { scopes?: unknown } | undefined)?.scopes ?? d.scopes;
+      if (Array.isArray(s)) scopes = s.map(String);
+    } catch {
+      return null;
+    }
+  }
+  return scopes && !scopes.includes(need) ? need : null;
+}
+
 async function guard(ctx: Ctx, plan: Plan, risk: Risk, call: Caller): Promise<Guarded> {
   if (risk === "read" || risk === "write") return { args: plan.args };
+  if (risk === "spend" || risk === "standing") {
+    const need = await missingScope(ctx, plan, call);
+    if (need) {
+      const what = plan.flow === "buy" ? "buy technographics" : humanizeToolNames(`run ${plan.tool.name}`);
+      throw new CliError(
+        `This API key does not carry the "${need}" permission, so it cannot ${what}. Nothing was priced or charged.`,
+        EXIT.refused,
+        `Approve a new key with the ${need} permission: stacklens login`,
+        "scope_not_granted",
+        undefined,
+        undefined,
+        { required_scope: need },
+      );
+    }
+  }
   if (risk === "confirm") {
     await consent(ctx, `This will ${summaryLine(plan)}: it cannot be undone, or it reaches people or systems outside Stacklens. Continue?`);
     return { args: plan.args };

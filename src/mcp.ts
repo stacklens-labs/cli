@@ -92,7 +92,7 @@ export async function rpc(o: RpcOptions, method: string, params?: unknown): Prom
     const err = e as Error;
     const timeout = err.name === "TimeoutError" || err.name === "AbortError";
     throw new CliError(
-      timeout ? `No answer from ${new URL(o.url).host} in time.` : `Cannot reach ${new URL(o.url).host}: ${err.message}`,
+      timeout ? `No answer from ${new URL(o.url).host} in time.` : `Cannot reach ${new URL(o.url).host}: ${netReason(err)}`,
       EXIT.network,
       "Check your connection, or run `stacklens doctor`.",
     );
@@ -208,3 +208,18 @@ export function findDocsTool(name: string): ToolDef | undefined {
 }
 
 export { VERSION };
+
+/**
+ * Why a connection failed, in words, not the runtime's own text: the standalone build (Bun) says "ECONNREFUSED:
+ * Unable to connect. Is the computer able to access the url?", node says "fetch failed" (QA 0.1.6).
+ */
+export function netReason(err: unknown): string {
+  const e = err as { message?: string; code?: string; cause?: { code?: string; message?: string } };
+  const text = `${e?.code ?? ""} ${e?.cause?.code ?? ""} ${e?.message ?? ""} ${e?.cause?.message ?? ""}`;
+  if (/ECONNREFUSED|Unable to connect/i.test(text)) return "the connection was refused";
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|DNS/i.test(text)) return "the address does not resolve";
+  if (/certificate|CERT_|SSL|TLS/i.test(text)) return "the TLS certificate was not accepted";
+  if (/ECONNRESET|socket hang up|closed/i.test(text)) return "the connection was dropped";
+  return e?.message || "the request failed";
+}
+

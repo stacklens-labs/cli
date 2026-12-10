@@ -10,6 +10,7 @@
  *        → 400 {error: authorization_pending | slow_down | expired_token | access_denied}
  *        → 200 {api_key, key_id, team:{id,name}, scopes, user:{email}}
  */
+import { netReason } from "./mcp.js";
 import { hostname, platform } from "node:os";
 import { CliError, EXIT } from "./errors.js";
 import { VERSION, userAgent } from "./version.js";
@@ -59,7 +60,7 @@ async function post(base: string, path: string, body: unknown, f: FetchLike): Pr
       signal: AbortSignal.timeout(30_000),
     });
   } catch (e) {
-    throw new CliError(`Cannot reach ${new URL(base).host}: ${(e as Error).message}`, EXIT.network, "Check your connection, or run `stacklens doctor`.");
+    throw new CliError(`Cannot reach ${new URL(base).host}: ${netReason(e)}`, EXIT.network, "Check your connection, or run `stacklens doctor`.");
   }
   const text = await res.text();
   let json: Record<string, unknown> | null = null;

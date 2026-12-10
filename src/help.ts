@@ -16,7 +16,27 @@ const GLOBAL_HELP: Array<[string, string]> = GLOBAL_FLAG_DOCS.map((f) => [
 
 function table(rows: Array<[string, string]>, t: Term, indent = "  "): string {
   const w = Math.min(34, Math.max(...rows.map(([a]) => a.length)));
-  return rows.map(([a, b]) => `${indent}${c.cyan(t, padEnd(a, w))}  ${b}`).join("\n");
+  // The text column wraps under itself instead of running past the terminal (QA 0.1.6).
+  const room = Math.max(30, t.columns - indent.length - w - 2);
+  const hang = " ".repeat(indent.length + w + 2);
+  return rows
+    .map(([a, b]) => {
+      const lines = b ? wrap(b, room, "").split("\n") : [""];
+      return [`${indent}${c.cyan(t, padEnd(a, w))}  ${lines[0]}`, ...lines.slice(1).map((l) => hang + l)].join("\n");
+    })
+    .join("\n");
+}
+
+/**
+ * A schema description as help text: agent tool names become CLI commands, and a long one ends at a sentence,
+ * never mid-word (QA 0.1.6: "spelled as stacklens_company_filter_values …", "--select or -o js…").
+ */
+export function flagText(description: string | undefined, max = 220): string {
+  const d = humanizeToolNames((description ?? "").replace(/\s+/g, " ").trim());
+  if (d.length <= max) return d;
+  const head = d.slice(0, max);
+  const stop = head.lastIndexOf(". ");
+  return stop > 40 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + " …";
 }
 
 export function rootHelp(t: Term): string {
@@ -99,8 +119,7 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
     .filter((p) => !posProps.has(p.prop) || (cmd.positionals ?? []).find((x) => x.prop === p.prop)?.optional)
     .map((p) => {
       const label = p.spec.kind === "bool" ? `--${p.flag} / --no-${p.flag}` : `--${p.flag} ${typeLabel(p.schema)}`;
-      const d = (p.schema.description ?? "").replace(/\s+/g, " ");
-      return [label + (req.has(p.prop) && !posProps.has(p.prop) ? " *" : ""), d.length > 110 ? d.slice(0, 108).replace(/\s+\S*$/, "") + " …" : d];
+      return [label + (req.has(p.prop) && !posProps.has(p.prop) ? " *" : ""), flagText(p.schema.description)];
     });
   if (cmd.flow === "buy") {
     flagRows.push(["--quote-token <token>", "Buy a quote you already have (skips the quote step; needs --yes)"]);
@@ -144,7 +163,7 @@ export function toolHelp(tool: ToolDef, t: Term): string {
     "",
     c.bold(t, "Arguments") + c.dim(t, "  (* required)"),
     props.length
-      ? table(props.map(([k, s]) => [`${k}${req.has(k) ? " *" : ""} ${typeLabel(s)}`, (s.description ?? "").replace(/\s+/g, " ").slice(0, 120)]), t)
+      ? table(props.map(([k, s]) => [`${k}${req.has(k) ? " *" : ""} ${typeLabel(s)}`, flagText(s.description)]), t)
       : "  (none)",
   ].join("\n");
 }

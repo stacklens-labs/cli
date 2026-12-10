@@ -128,7 +128,8 @@ export function detectAgents(env: NodeJS.ProcessEnv = process.env): Array<{ agen
     cursor: [["cursor on PATH", () => onPath("cursor", env)], ["~/.cursor", () => existsSync(join(h, ".cursor"))], ["Cursor.app", () => macApp("Cursor", env)]],
     vscode: [["code on PATH", () => onPath("code", env)], ["VS Code user settings", () => existsSync(vscodeUserDir(env))], ["Visual Studio Code.app", () => macApp("Visual Studio Code", env)]],
     windsurf: [["windsurf on PATH", () => onPath("windsurf", env)], ["~/.codeium/windsurf", () => existsSync(join(h, ".codeium", "windsurf"))], ["Windsurf.app", () => macApp("Windsurf", env)]],
-    codex: [["codex on PATH", () => onPath("codex", env)], ["~/.codex", () => existsSync(env.CODEX_HOME ?? join(h, ".codex"))]],
+    // The Codex app reads the same ~/.codex/config.toml as the CLI (QA 0.1.6: Codex.app installed, "installed: false").
+    codex: [["codex on PATH", () => onPath("codex", env)], ["~/.codex", () => existsSync(env.CODEX_HOME ?? join(h, ".codex"))], ["Codex.app", () => macApp("Codex", env)]],
     gemini: [["gemini on PATH", () => onPath("gemini", env)], ["~/.gemini", () => existsSync(join(h, ".gemini"))]],
   };
   return CLIENTS.map((agent) => {

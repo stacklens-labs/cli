@@ -106,10 +106,11 @@ function report(e: unknown, ctx: Ctx | undefined, argv: string[], over: Partial<
       : new CliError(`Unexpected error: ${(e as Error)?.message ?? String(e)}`, EXIT.internal, "Please report it with `stacklens --version` and the command you ran.");
   // Whoever reads a CLI error, person or agent, runs CLI commands: MCP tool names become commands (QA 10.12), and
   // an empty message never reaches the screen.
+  const message = humanizeToolNames(raw.message.trim() || `Something went wrong (exit ${raw.exitCode}).`);
   const ce = new CliError(
-    humanizeToolNames(raw.message.trim() || `Something went wrong (exit ${raw.exitCode}).`),
+    message,
     raw.exitCode,
-    raw.hint ? humanizeToolNames(raw.hint) : undefined,
+    raw.hint ? dropRepeatedHint(message, humanizeToolNames(raw.hint)) : undefined,
     raw.apiCode,
     raw.details,
     raw.cliCode,
@@ -391,3 +392,16 @@ async function welcome(ctx: Ctx): Promise<number> {
 }
 
 export { GROUP_SUMMARY };
+
+/**
+ * A hint line whose command the message already names is said twice (QA 0.1.6: `companies get no-such` told to run
+ * `stacklens companies search` in the message and again in the hint). Such lines go; the request id stays.
+ */
+export function dropRepeatedHint(message: string, hint: string): string | undefined {
+  const lines = hint.split("\n").filter((l) => {
+    const cmd = /`(stacklens [^`<]+?)\s*(?:<[^`]*>)?`/.exec(l)?.[1]?.trim();
+    return !cmd || !message.includes(cmd);
+  });
+  return lines.length ? lines.join("\n") : undefined;
+}
+

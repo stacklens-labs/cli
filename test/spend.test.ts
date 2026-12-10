@@ -4,7 +4,7 @@ import { fakeFetch, run, tmpEnv, ttyTerm, type Call } from "./helpers.js";
 
 function loggedIn() {
   const env = tmpEnv();
-  saveProfile("default", { api_key: "sl_testtesttesttesttest", api_url: "http://fake" }, env);
+  saveProfile("default", { api_key: "sl_testtesttesttesttest", api_url: "http://fake", scopes: ["read", "unlock", "signals"] }, env);
   return env;
 }
 
@@ -204,5 +204,58 @@ describe("pagination", () => {
     });
     const r = await run(["downloads", "list", "--all"], { env: loggedIn(), fetchImpl: f });
     expect(JSON.parse(r.out).data.map((d: { id: number }) => d.id)).toEqual([1, 2]);
+  });
+});
+
+describe("a read-only key is refused before the price (TASK-4067)", () => {
+  const readOnly = () => {
+    const env = tmpEnv();
+    saveProfile("default", { api_key: "sl_testtesttesttesttest", api_url: "http://fake", scopes: ["read"] }, env);
+    return env;
+  };
+  it("companies unlock: exit 4 scope_not_granted, no dry run, no question", async () => {
+    const calls: Call[] = [];
+    const asked: string[] = [];
+    const r = await run(["companies", "unlock", "stripe"], {
+      env: readOnly(), term: ttyTerm(), confirm: async (q) => (asked.push(q), true),
+      fetchImpl: fakeFetch({ stacklens_unlock_company: unlockTool }, calls),
+    });
+    expect(r.code).toBe(4);
+    expect(asked).toEqual([]);
+    expect(calls.filter((c) => c.tool === "stacklens_unlock_company")).toHaveLength(0);
+    expect(r.err).toMatch(/does not carry the "unlock" permission/);
+    expect(r.err).toMatch(/stacklens login/);
+  });
+  it("technographics buy: refused before the quote", async () => {
+    const calls: Call[] = [];
+    const r = await run(["technographics", "buy", "software:hubspot-crm", "--json"], { env: readOnly(), fetchImpl: fakeFetch({}, calls) });
+    expect(r.code).toBe(4);
+    expect(JSON.parse(r.out).error).toMatchObject({ code: "scope_not_granted", required_scope: "unlock" });
+    expect(calls.filter((c) => c.method === "tools/call")).toHaveLength(0);
+  });
+  it("an env key is asked once; a read answer refuses, no answer keeps the old path", async () => {
+    const env = { ...tmpEnv(), STACKLENS_API_KEY: "sl_envenvenvenvenvenv", STACKLENS_API_URL: "http://fake" };
+    const calls: Call[] = [];
+    const r = await run(["companies", "unlock", "stripe", "--json"], {
+      env, fetchImpl: fakeFetch({ stacklens_diagnose_access: { data: { key: { scopes: ["read"] } } }, stacklens_unlock_company: unlockTool }, calls),
+    });
+    expect(r.code).toBe(4);
+    expect(JSON.parse(r.out).error.code).toBe("scope_not_granted");
+    expect(calls.filter((c) => c.method === "tools/call").map((c) => c.tool)).toEqual(["stacklens_diagnose_access"]);
+    const calls2: Call[] = [];
+    const r2 = await run(["companies", "unlock", "stripe", "--json"], { env, fetchImpl: fakeFetch({ stacklens_unlock_company: unlockTool }, calls2) });
+    expect(JSON.parse(r2.out).error.code).toBe("confirmation_required");
+  });
+});
+
+
+describe("login --with-key reads the key's scopes where the server puts them (TASK-4067)", () => {
+  it("data.key.scopes → saved and printed", async () => {
+    const r = await run(["login", "--with-key", "--json"], {
+      env: tmpEnv(), stdin: "sl_testtesttesttesttest\n",
+      fetchImpl: fakeFetch({ stacklens_diagnose_access: (a: Record<string, unknown>) => (a.what === "account" ? { data: { team: { id: "t", name: "T" }, key: { scopes: ["read"] } } } : { error: { code: "scope_not_granted", message: "admin" } }) }),
+    });
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).scopes).toEqual(["read"]);
   });
 });

@@ -78,7 +78,8 @@ export async function validateKey(ctx: Ctx, apiUrl: string, key: string, source:
   const facts: KeyFacts = {
     team: typeof team === "object" && team ? { id: String(team.id ?? ""), name: String(team.name ?? "") } : { id: "", name: String(team ?? "") },
   };
-  const scopes = (data.scopes ?? data.key_scopes) as unknown;
+  // The account answer nests them under `key` (TASK-4067); the flat names are older servers.
+  const scopes = ((data.key as { scopes?: unknown } | undefined)?.scopes ?? data.scopes ?? data.key_scopes) as unknown;
   if (Array.isArray(scopes)) facts.scopes = scopes.map(String);
   try {
     const keys = (await callTool(o, "stacklens_diagnose_access", { what: "keys" })).payload as { data?: Array<Record<string, unknown>> };

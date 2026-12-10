@@ -86,7 +86,7 @@ export const BUILTIN_SPECS: BuiltinSpec[] = [
   { path: ["auth", "token"], summary: "Print the key (for an environment variable)", examples: ["export STACKLENS_API_KEY=\"$(stacklens auth token)\""], output: "The key, one line", minor: true },
   {
     path: ["doctor"],
-    summary: "Check node, config permissions, sign-in, network, clock",
+    summary: "Check config permissions, sign-in, network, clock",
     flags: [{ name: "fix", type: "boolean", description: "Repair config file permissions" }],
     examples: ["stacklens doctor", "stacklens doctor --json"],
     output: "{ok, checks[]}",

@@ -5,10 +5,12 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { commandForHint, humanizeToolNames } from "../src/commands.js";
+import { COMMANDS, commandForHint, humanizeToolNames } from "../src/commands.js";
+import { netReason } from "../src/mcp.js";
+import { dropRepeatedHint } from "../src/main.js";
 import { COUNTRY_BY_CODE, countryNames } from "../src/countries.js";
 import { addKeyToProfile, shellProfile } from "../src/integrations.js";
-import { formatOutput, shape } from "../src/output.js";
+import { columnsOf, formatOutput, shape, summarize } from "../src/output.js";
 import { stripAnsi } from "../src/term.js";
 import { fakeFetch, pipeTerm, run, tmpEnv, ttyTerm, type Call } from "./helpers.js";
 
@@ -275,5 +277,37 @@ describe("0.1.4 QA round (TASK-4063)", () => {
     expect(j._meta.incomplete.code).toBe("row_budget_exhausted");
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("Stopped after 2 rows");
+  });
+});
+
+describe("0.1.6 Mac QA round (TASK-4067)", () => {
+  it("no --help names an agent tool outside its `tool:` line, and no flag text is cut mid-word", async () => {
+    const bad: string[] = [];
+    for (const cmd of COMMANDS) {
+      const h = await run([...cmd.path, "--help"]);
+      for (const line of stripAnsi(h.out).split("\n")) {
+        if (/tool: \w+/.test(line)) continue;
+        if (/\bstacklens_[a-z_]+\b/.test(line)) bad.push(`${cmd.path.join(" ")}: ${line.trim().slice(0, 90)}`);
+        if (/\w…$/.test(line.trim())) bad.push(`${cmd.path.join(" ")} cut: ${line.trim().slice(-40)}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+  it("a quote table leads with the price; rows without a slug lead with their id", () => {
+    expect(columnsOf([{ quote_token: "q", matching_company_count: 5, unique_company_count: 5, truncated: false, credits_required: 5, balance_after: 9 }]).slice(0, 2)).toEqual(["credits_required", "unique_company_count"]);
+    expect(columnsOf([{ name: "d", status: "paused", id: "ceeb277a", data_sources: ["job_postings"] }]).slice(0, 2)).toEqual(["name", "id"]);
+    expect(columnsOf([{ name: "Acme", slug: "acme", id: 7 }]).indexOf("id")).toBeGreaterThan(1);
+  });
+  it("a hint that repeats the message's command is dropped; the request id stays", () => {
+    expect(dropRepeatedHint("No company \"x\". Find it with `stacklens companies search`.", "Find the slug with `stacklens companies search <name>`.\nRequest id: r1")).toBe("Request id: r1");
+    expect(dropRepeatedHint("No company \"x\".", "Find the slug with `stacklens companies search <name>`.")).toBe("Find the slug with `stacklens companies search <name>`.");
+  });
+  it("a fraction in a table cell is rounded; JSON is not touched", () => {
+    expect(summarize(0.9958183856812262)).toBe("0.9958");
+    expect(summarize(12345)).toBe("12,345");
+  });
+  it("a refused connection reads as words, not the runtime's text", () => {
+    expect(netReason(new Error("ECONNREFUSED: Unable to connect. Is the computer able to access the url?"))).toBe("the connection was refused");
+    expect(netReason(Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }))).toBe("the address does not resolve");
   });
 });

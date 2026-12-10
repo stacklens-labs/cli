@@ -122,7 +122,11 @@ function readable(s: string): string {
 export function summarize(v: unknown, max = 60): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "string") return readable(v.replace(/\s+/g, " "));
-  if (typeof v === "number") return Number.isInteger(v) && Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v);
+  if (typeof v === "number") {
+    if (Number.isInteger(v)) return Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v);
+    // A table cell is read, not computed with: 0.9958183856812262 → 0.9958 (QA 0.1.6). JSON keeps the full value.
+    return String(Number(v.toPrecision(4)));
+  }
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (Array.isArray(v)) {
     if (v.length === 0) return "";
@@ -163,7 +167,11 @@ function pickName(x: unknown): string | undefined {
   return undefined;
 }
 
-const PRIORITY = ["name", "company_name", "title", "product_name", "slug", "company_slug", "catalog_type", "value", "count", "hq_country", "industry", "employee_count", "category_l1", "vendor_name", "company_count"];
+const PRIORITY = [
+  "name", "company_name", "title", "product_name", "slug", "company_slug", "catalog_type", "value", "count", "hq_country", "industry", "employee_count", "category_l1", "vendor_name", "company_count",
+  // A price is what a quote is asked for: it leads, the token follows (QA 0.1.6: the price sat in "20 more columns").
+  "credits_required", "would_charge_credits", "unique_company_count", "already_unlocked_count", "balance", "balance_after",
+];
 const isIdCol = (k: string) => k === "id" || k.endsWith("_id") || k === "uuid" || k.endsWith("_ids");
 /** Columns that rarely help at a glance; still in JSON. */
 const NOISY = new Set(["next", "actions", "description", "logo_url", "logo", "url_refresh", "links", "_links"]);
@@ -196,9 +204,13 @@ const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Ar
 export function columnsOf(rows: Record<string, unknown>[]): string[] {
   const seen: string[] = [];
   for (const r of rows.slice(0, 50)) for (const k of Object.keys(r)) if (!seen.includes(k)) seen.push(k);
+  // Rows with no slug are addressed by id (detectors, tables, lists, webhooks): the id is what the next command takes
+  // (QA 0.1.6: `detectors list` had no id column, so `detectors progress <id>` could not be called from it).
+  const bySlug = seen.some((k) => k === "slug" || k === "company_slug");
   const score = (k: string) => {
     const p = PRIORITY.indexOf(k);
     if (p >= 0) return p;
+    if (k === "id" && !bySlug) return 0.5;
     if (NOISY.has(k)) return 1000;
     if (isIdCol(k)) return 500;
     return 100 + seen.indexOf(k);
