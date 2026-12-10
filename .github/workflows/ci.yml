@@ -57,3 +57,16 @@ jobs:
       - run: pnpm build
       - run: bun build --compile --minify dist/stacklens.mjs --outfile stacklens
       - run: bash scripts/tty-smoke.sh ./stacklens
+        env:
+          SMOKE_LABEL: this-commit
+      # Diagnostic, not a gate: the released 0.1.1 binary under the same check shows what the fix changed.
+      - name: Released 0.1.1 under the same check (diagnostic)
+        if: always()
+        continue-on-error: true
+        env:
+          SMOKE_LABEL: v0.1.1
+        run: |
+          a=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+          d="$(mktemp -d)"
+          curl -fsSL "https://github.com/stacklens-labs/stacklens-cli/releases/download/v0.1.1/stacklens-darwin-$a.tar.gz" | tar -xz -C "$d"
+          bash scripts/tty-smoke.sh "$(find "$d" -type f -name stacklens | head -1)"

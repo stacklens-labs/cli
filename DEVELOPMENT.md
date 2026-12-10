@@ -9,6 +9,7 @@ pnpm test           # vitest
 pnpm typecheck
 node scripts/snapshot-tools.mjs   # refresh src/generated/tools.json from the live tools/list
 bash scripts/build-binaries.sh    # standalone builds into dist-bin/v<version>/ (needs Bun 1.4.5)
+bash scripts/tty-smoke.sh <binary>  # the compiled binary in a pseudo-terminal: `login` must survive stdin = /dev/tty and = the own device (CI runs it on macOS)
 ```
 
 ## Releasing

@@ -34,7 +34,8 @@ for mode in dev-tty own-device; do
   if [ "$mode" = dev-tty ]; then dev='/dev/tty'; else dev='/dev/$(ps -o tty= -p $$ | tr -d " ")'; fi
   {
     echo "cd '$work'"
-    echo "HOME='$work' STACKLENS_API_URL=http://127.0.0.1:$port BROWSER=true '$bin' login < $dev &"
+    # CI=true would put the CLI in agent mode (JSON, no prompt): the check is about a person's terminal
+    echo "env -u CI -u GITHUB_ACTIONS HOME='$work' STACKLENS_API_URL=http://127.0.0.1:$port BROWSER=true '$bin' login < $dev &"
     echo 'p=$!; sleep 4'
     echo 'if kill -0 $p 2>/dev/null; then echo SMOKE_ALIVE; kill $p; else wait $p; echo SMOKE_EXITED=$?; fi'
   } > "$work/inner.sh"
@@ -45,13 +46,13 @@ for mode in dev-tty own-device; do
   clean="$(sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$out" | tr -d '\r')"
   if printf %s "$clean" | grep -q "Press Enter" && printf %s "$clean" | grep -q SMOKE_ALIVE; then
     echo "PASS $mode"
-    [ -n "${GITHUB_ACTIONS:-}" ] && echo "::notice title=tty-smoke::PASS $mode"
+    [ -n "${GITHUB_ACTIONS:-}" ] && echo "::notice title=tty-smoke ${SMOKE_LABEL:-}::PASS $mode"
   else
     echo "FAIL $mode"; printf '%s\n' "$clean" | tail -25; fail=1
     # Annotations are readable without signing in to GitHub; the job log is not.
     if [ -n "${GITHUB_ACTIONS:-}" ]; then
       body="$(printf '%s\n' "$clean" | tail -25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-      echo "::error title=tty-smoke FAIL $mode::$body"
+      echo "::error title=tty-smoke ${SMOKE_LABEL:-} FAIL $mode::$body"
     fi
   fi
 done
