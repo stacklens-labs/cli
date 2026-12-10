@@ -1,7 +1,7 @@
 {
- "generated_at": "2026-12-09T07:28:27.541Z",
+ "generated_at": "2026-12-10T14:42:09.341Z",
  "source": "https://app.stacklens.ai/api/mcp",
- "cli_version": "0.1.0",
+ "cli_version": "0.1.6",
  "tools": [
   {
    "name": "stacklens_search",
@@ -41,6 +41,17 @@
       "description": "Look the name up among the companies of ONE of your enrichment lists (from stacklens_list_company_lists). Narrows the company group only, so keep `company` in `types`."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -185,6 +196,17 @@
       "description": "Rows per page, 1 to 100."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -338,6 +360,17 @@
       "description": "Rows per page, 1 to 100."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -365,6 +398,17 @@
       "description": "Only adopters seen in the last 7, 30 or 90 days, or `all` (default)."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -461,6 +505,17 @@
       "description": "Upper bound on headcount."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -546,6 +601,17 @@
       "description": "Rows per page, 1 to 250."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -628,6 +694,17 @@
       "description": "Rows per page, 1 to 100."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -673,6 +750,17 @@
       "description": "The same filters as stacklens_unlocked_technographics."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -744,6 +832,17 @@
       "description": "Rows per page, 1 to 50."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -834,6 +933,17 @@
       "description": "Rows per page, 1 to 100."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -851,6 +961,17 @@
       "description": "Same value as `company_slug` (the `id` that stacklens_resolve returns). Pass one of the two."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -913,6 +1034,17 @@
       "description": "The product's or vendor's own site instead of (or with) a name: `hubspot.com` lists the vendor and its products on that domain, `https://www.hubspot.com/products/crm` lists the product at exactly that page. Use it when the user gives a URL, not a name. A value that is not an address is refused."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -942,6 +1074,17 @@
       }
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -981,6 +1124,17 @@
       "description": "For `locations` with `country`: search the city names."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1009,6 +1163,17 @@
       "description": "Rows per page, 1 to 200."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1032,6 +1197,17 @@
       "description": "Narrows to your own rows. Cannot widen."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1040,6 +1216,17 @@
    "inputSchema": {
     "type": "object",
     "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1048,11 +1235,22 @@
    "inputSchema": {
     "type": "object",
     "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "admin",
+    "ai.stacklens/risk": "high",
+    "ai.stacklens/spends": false
    }
   },
   {
    "name": "stacklens_unlock_company",
-   "description": "Reveal ONE company or MANY in a single charge: the tool that costs money. Call it when the user wants a company's premium fields (LinkedIn, GitHub, the derived financial ratios) and its full stack and job posts, which stay a teaser until revealed. Not for buying every company of a product: stacklens_quote_technographics prices that and stacklens_buy_technographics buys it. Price: the team's rate per company (1 credit by default) from the team's balance. A revealed company stays open while the plan is paid, and for 90 days from the reveal on Free, so revealing the same one twice charges once. With `company_slug` it answers `company_slug`, `already_unlocked` and `next` (stacklens_get_company opens it). With `companies` or `company_list_id` it answers four lists of slugs: `unlocked_ids` (revealed now), `already_unlocked_ids` (yours already, free), `skipped_missing_ids` (no such company) and `duplicate_ids`, plus `credits_charged`, and `capped` with `cap_binding` when a daily limit cut the batch. For a list, send `dry_run: true` first: it prices it for free. Needs an API key carrying the `unlock` scope, a read-only key is refused by name. `dry_run: true` also works with ONE `company_slug`: it prices that company and charges nothing. Ask the user before calling this: it spends their money. Returns: for one `company_slug`, `company_slug`, `unlocked`, `already_unlocked` and `next`. For a list, `unlocked_ids`, `already_unlocked_ids`, `cap_skipped_ids`, `skipped_missing_ids`, `duplicate_ids`, `capped` and `cap_binding`, with the charge in `usage.credits_charged`. With `dry_run: true`, for one `company_slug` as for a list, the answer is the list form and nothing is charged: `would_unlock_ids` (the slugs it would reveal), `would_charge_credits`, `already_unlocked_ids`, `balance_after`, `insufficient` and `shortfall`.\n\nNext: stacklens_get_company, stacklens_company_technographics, stacklens_company_jobs.",
+   "description": "Reveal ONE company or MANY in a single charge: the tool that costs money. Call it when the user wants a company's premium fields (LinkedIn, GitHub, the derived financial ratios) and its full stack and job posts, which stay a teaser until revealed. Not for buying every company of a product: stacklens_quote_technographics prices that and stacklens_buy_technographics buys it. Price: the team's rate per company (1 credit by default) from the team's balance. A revealed company stays open while the plan is paid, and for 90 days from the reveal on Free, so revealing the same one twice charges once. With `company_slug` it answers `company_slug`, `already_unlocked` and `next` (stacklens_get_company opens it). With `companies` or `company_list_id` it answers four lists of slugs: `unlocked_ids` (revealed now), `already_unlocked_ids` (yours already, free), `skipped_missing_ids` (no such company) and `duplicate_ids`, plus `credits_charged`, and `capped` with `cap_binding` when a daily limit cut the batch. For a list, send `dry_run: true` first: it prices it for free, with any key. Spending needs an API key carrying the `unlock` scope, a read-only key is refused by name. `dry_run: true` also works with ONE `company_slug`: it prices that company and charges nothing. Ask the user before calling this: it spends their money. Returns: for one `company_slug`, `company_slug`, `unlocked`, `already_unlocked` and `next`. For a list, `unlocked_ids`, `already_unlocked_ids`, `cap_skipped_ids`, `skipped_missing_ids`, `duplicate_ids`, `capped` and `cap_binding`, with the charge in `usage.credits_charged`. With `dry_run: true`, for one `company_slug` as for a list, the answer is the list form and nothing is charged: `would_unlock_ids` (the slugs it would reveal), `would_charge_credits`, `already_unlocked_ids`, `balance_after`, `insufficient` and `shortfall`.\n\nNext: stacklens_get_company, stacklens_company_technographics, stacklens_company_jobs.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1083,6 +1281,17 @@
       "description": "With `companies` or `company_list_id`: price the list without charging. Says how many are new, how many you already own, what it would cost, your balance, the balance after, and whether it is enough (`insufficient`, `shortfall`). Free."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "unlock",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": true
    }
   },
   {
@@ -1125,6 +1334,17 @@
       "description": "Narrow who you buy, with the adopter list's own names: country, city, industry, size_tier, funding_stage, employees_min / employees_max, vacancies_min / vacancies_max and tech_count_min / tech_count_max, each taking a list of values or a number. How a company was detected and how confidently (confidence, min_score, source, detection_source, instance_status, function_range) is not a price filter: it narrows your unlocked companies once you own them, and here it is refused with a sentence that says so. A key the quote does not read is refused and named, never ignored. Call stacklens_adopter_filter_values for what exists on THIS product before guessing. Example: `{\"country\": [\"Germany\"], \"size_tier\": [\"medium\", \"enterprise\"]}`, spelled as that tool lists the values."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1146,6 +1366,17 @@
       "description": "Any string you generate per intended purchase. Reuse it to retry safely."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "unlock",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": true
    }
   },
   {
@@ -1154,6 +1385,17 @@
    "inputSchema": {
     "type": "object",
     "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1162,6 +1404,17 @@
    "inputSchema": {
     "type": "object",
     "properties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1195,6 +1448,17 @@
       "description": "Optional, instead of `company_list_id`: the same count for a saved table."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1241,6 +1505,17 @@
       "description": "Procurement only. Accepted so the preview checks what creation will check, but it cannot be APPLIED here (the preview reads tenders without their winners), so each procurement estimate comes back `unknown` with that reason. The snippets are still what the rule catches."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1350,6 +1625,17 @@
      "run_mode",
      "rule"
     ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": true
    }
   },
   {
@@ -1430,6 +1716,17 @@
      "terms",
      "signals"
     ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": true
    }
   },
   {
@@ -1528,6 +1825,17 @@
     "required": [
      "detector_id"
     ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1545,6 +1853,17 @@
       "description": "Only tables in this project. Projects are how the customer GROUPS their tables in the app, so without it a busy account hands you every table it has ever made."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1569,6 +1888,17 @@
     "required": [
      "table_id"
     ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1612,6 +1942,17 @@
       "description": "Column filters, e.g. {\"industry\": \"Software Development\", \"employee_count\": \"50..500\", \"hq_country\": \"United Kingdom\"}. Countries are FULL NAMES here, the same word stacklens_search_companies takes, so a value carries between the two. To see which values a column actually holds for THIS detector, call stacklens_detector_filter_values. Ranges are `min..max` and either bound may be empty (`50..` is 50 and up). A bound that is not a number is refused. A list column takes one value or an array (any of them), `<column>_not` (\"is none of\", keeps companies with no value) and `<column>_empty` (`1` is empty, `0` is not empty), e.g. {\"industry_not\": \"Staffing and Recruiting\"}. THIS is where you enforce an ICP the rule cannot express."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1644,6 +1985,17 @@
       "description": "Count only among the companies of ONE of your enrichment lists, as stacklens_search_companies does. Not with `uses` or `not_uses` in `filters`."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1681,6 +2033,17 @@
       "description": "Your other active filters, same shape as stacklens_detector_companies. The requested column's own filter is dropped. Otherwise the list would only ever offer back what you already picked."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1697,6 +2060,17 @@
       "description": "The UUID from stacklens_list_detectors."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1730,6 +2104,17 @@
       "description": "List only: `next_cursor` from the previous page. Following `next` passes it for you."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1774,6 +2159,17 @@
       "description": "Only findings OLDER than this cursor: the `next_cursor` value from a page of stacklens_get_detections. Use it to export a backlog without the recent rows."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "export",
+    "ai.stacklens/risk": "low",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -1859,6 +2255,17 @@
       "description": "For `rescope`, procurement detectors only: the list of tender WINNERS to follow, or `null` to remove it. Same pause-first rule as `company_list_id`."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": true
    }
   },
   {
@@ -1963,6 +2370,17 @@
       "description": "With `list_id`: rows per page, 1-500. Default 100."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2144,6 +2562,17 @@
       "description": "For `file_projects`/`unfile_projects`: up to 20 project ids, from stacklens_manage_projects. A list is many-to-many with projects: filing it under project B does not remove it from project A. It stays visible to its whole TEAM regardless of which project pages show it."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "tables",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2206,6 +2635,17 @@
       "description": "Only the rows the app marks 'Check match'."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "export",
+    "ai.stacklens/risk": "low",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2250,6 +2690,17 @@
       "description": "CSV only: `,` (default), `;` or a tab. Ask for `;` when the person's spreadsheet uses the comma as the decimal mark."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "export",
+    "ai.stacklens/risk": "low",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2309,6 +2760,17 @@
       "description": "For `mark_read`: every notification."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2370,6 +2832,17 @@
       "description": "For `set_growth` with `auto`: credits a calendar month (UTC), required, no default, not above the key's daily credit limit."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "tables",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": true
    }
   },
   {
@@ -2446,6 +2919,17 @@
     "required": [
      "action"
     ]
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2462,6 +2946,17 @@
       "description": "The webhook's `id` from stacklens_manage_webhooks with `action: \"list\"` or `\"create\"`."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2481,6 +2976,17 @@
       "description": "Default `account`."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2520,6 +3026,17 @@
       "description": "Optional, for `create`."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "tables",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2579,6 +3096,17 @@
       "description": "For `invite` and `set_role`. `viewer` cannot spend credits."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "admin",
+    "ai.stacklens/risk": "high",
+    "ai.stacklens/spends": true
    }
   },
   {
@@ -2610,6 +3138,17 @@
       "description": "The new verdict. `pending` is not accepted: you can move a finding OUT of undecided, never back into it."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true
+   },
+   "_meta": {
+    "ai.stacklens/scope": "signals",
+    "ai.stacklens/risk": "medium",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2636,6 +3175,17 @@
       "description": "The product's slug from stacklens_find_product or stacklens_search, e.g. `hubspot-crm`."
      }
     }
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2662,6 +3212,17 @@
     "required": [
      "query"
     ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   },
   {
@@ -2678,6 +3239,17 @@
     "required": [
      "path"
     ]
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "ai.stacklens/scope": "read",
+    "ai.stacklens/risk": "none",
+    "ai.stacklens/spends": false
    }
   }
  ],

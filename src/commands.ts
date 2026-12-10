@@ -90,7 +90,7 @@ export const COMMANDS: CommandDef[] = [
     positionals: [{ name: "column", prop: "column" }], examples: ["stacklens companies filter-values industry --filters country=DE"],
   },
   {
-    path: ["companies", "quote"], tool: "stacklens_unlock_company", summary: "Price unlocking companies (free; needs a key with the unlock permission)",
+    path: ["companies", "quote"], tool: "stacklens_unlock_company", summary: "Price unlocking companies (free)",
     positionals: [{ name: "slug", prop: "companies", variadic: true }], fixed: { dry_run: true }, hide: ["company_slug", "company_slugs"],
     examples: ["stacklens companies quote stripe notion-so"],
   },
@@ -154,7 +154,7 @@ export const COMMANDS: CommandDef[] = [
     positionals: [{ name: "column", prop: "column" }], examples: ["stacklens technographics filter-values company_hq_country"],
   },
   {
-    path: ["technographics", "quote"], tool: "stacklens_quote_technographics", summary: "Price every adopter of products (free; needs a key with the unlock permission)",
+    path: ["technographics", "quote"], tool: "stacklens_quote_technographics", summary: "Price every adopter of products (free)",
     positionals: [{ name: "type:slug", prop: "scopes", variadic: true, transform: "scope" }],
     examples: ["stacklens technographics quote software:hubspot-crm --filters country=DE"],
   },

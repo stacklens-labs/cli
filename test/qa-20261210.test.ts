@@ -236,6 +236,8 @@ describe("0.1.4 QA round (TASK-4063)", () => {
       expect(h.out, cmd).toContain(want);
       expect(h.out).not.toContain("/api/overview");
       expect(h.out).not.toContain("Q1 targets");
+      // 0.1.6: the help names the CLI command, never the agent's tool name (QA 0.1.5 leftover).
+      expect(h.out.replace(/tool: \w+/, "")).not.toMatch(/\b(list_api_methods|get_api_method|list_pages|get_page|search_docs)\b/);
     }
     const r = await run(["docs", "method", "GET /v1/catalog/categories", "--json"], { fetchImpl: f });
     expect(r.code).toBe(0);

@@ -1,5 +1,5 @@
 import { BUILTIN_SPECS, type BuiltinSpec } from "./builtins.js";
-import { allPaths, COMMANDS, commandsUnder, GROUP_SUMMARY, type CommandDef } from "./commands.js";
+import { allPaths, COMMANDS, commandsUnder, GROUP_SUMMARY, humanizeToolNames, type CommandDef } from "./commands.js";
 import { exampleFor, GLOBAL_FLAG_DOCS } from "./describe.js";
 import { commandFlags, flagSchema } from "./run.js";
 import { riskOf, RISK_LABEL } from "./risk.js";
@@ -119,7 +119,8 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
     `  ${usage}`,
     ...(allAliases.length ? [`  ${c.dim(t, `alias: ${allAliases.join(", ")}`)}`] : []),
     "",
-    wrap(firstParagraph(tool.description), Math.min(t.columns, 100)),
+    // Tool names in a description are agent words: the help names the CLI command instead (QA 0.1.5).
+    wrap(humanizeToolNames(firstParagraph(tool.description)), Math.min(t.columns, 100)),
     "",
     `  ${c.dim(t, `Cost: ${RISK_LABEL[risk]} · tool: ${cmd.tool}`)}`,
     ...(flagRows.length ? ["", c.bold(t, "Flags") + c.dim(t, "  (* required)"), table(flagRows, t)] : []),
@@ -139,7 +140,7 @@ export function toolHelp(tool: ToolDef, t: Term): string {
     c.bold(t, "Example"),
     `  ${example}`,
     "",
-    wrap(tool.description.replace(/\s+/g, " "), Math.min(t.columns, 100)),
+    wrap(humanizeToolNames(tool.description.replace(/\s+/g, " ")), Math.min(t.columns, 100)),
     "",
     c.bold(t, "Arguments") + c.dim(t, "  (* required)"),
     props.length
