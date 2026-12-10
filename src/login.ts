@@ -348,8 +348,8 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
       rl = undefined;
     });
   } else ctx.err(c.dim(t, "Waiting for approval (Ctrl+C to cancel)…"));
-  // The terminal may refuse to be read (TASK-4058: Bun on macOS with stdin = /dev/tty emitted an 'error' nobody
-  // listened to, and the sign-in died on screen). Then the Enter shortcut is gone; the link on screen still works.
+  // The terminal may refuse to be read (TASK-4058: Bun on macOS cannot watch /dev/tty with kqueue, emitted an 'error'
+  // nobody listened to, and the sign-in died on screen). Then the Enter shortcut is gone; the link on screen still works.
   const stdinFailed = () => {
     if (!rl) return;
     rl.close();
@@ -357,7 +357,11 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
     ctx.err("");
     ctx.err(c.dim(t, "Open the link above. Waiting for approval (Ctrl+C to cancel)…"));
   };
-  if (rl) process.stdin.on("error", stdinFailed);
+  // Bun emits the read error on the readline interface itself ("EINVAL: invalid argument, kqueue"), Node on stdin.
+  if (rl) {
+    rl.on("error", stdinFailed);
+    process.stdin.on("error", stdinFailed);
+  }
   const s = browserOk ? { update() {}, stop(f?: string) { if (f) ctx.err(f); } } : spinner(t, "Waiting for you to approve in the browser…");
   let grant: DeviceGrant;
   try {

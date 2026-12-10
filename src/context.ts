@@ -98,6 +98,7 @@ export function makeCtx(g: Globals, over: Partial<Ctx> = {}): Ctx {
         rl.close();
       };
       process.stdin.once("error", fail);
+      rl.once("error", fail); // Bun reports the read error here (TASK-4058)
       rl.once("close", () => {
         process.stdin.off("error", fail);
         resolve("");
