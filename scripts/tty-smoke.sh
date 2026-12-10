@@ -45,8 +45,14 @@ for mode in dev-tty own-device; do
   clean="$(sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$out" | tr -d '\r')"
   if printf %s "$clean" | grep -q "Press Enter" && printf %s "$clean" | grep -q SMOKE_ALIVE; then
     echo "PASS $mode"
+    [ -n "${GITHUB_ACTIONS:-}" ] && echo "::notice title=tty-smoke::PASS $mode"
   else
     echo "FAIL $mode"; printf '%s\n' "$clean" | tail -25; fail=1
+    # Annotations are readable without signing in to GitHub; the job log is not.
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+      body="$(printf '%s\n' "$clean" | tail -25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+      echo "::error title=tty-smoke FAIL $mode::$body"
+    fi
   fi
 done
 exit $fail
