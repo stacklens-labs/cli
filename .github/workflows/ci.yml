@@ -30,3 +30,25 @@ jobs:
       - run: node dist/stacklens.mjs --version
       - name: Installers parse
         run: sh -n install/install.sh
+
+  # The compiled binary in a real macOS terminal (TASK-4058): `stacklens login` must survive reading the terminal
+  # both as /dev/tty (what `install.sh | sh` used to pass) and as the terminal's own device. Node unit tests cannot see
+  # this: they run under Node with a fake stdin, while users run the Bun-compiled binary.
+  macos-terminal:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: bun build --compile --minify dist/stacklens.mjs --outfile stacklens
+      - run: bash scripts/tty-smoke.sh ./stacklens
