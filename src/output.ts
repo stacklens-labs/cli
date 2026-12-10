@@ -174,6 +174,21 @@ function cell(k: string, v: unknown): string {
   return summarize(v);
 }
 
+/** Words broken into lines no wider than the terminal (a 276-character note wrapped wherever the terminal cut it). */
+export function wrapText(text: string, width: number): string[] {
+  const max = Math.max(20, width);
+  const out: string[] = [];
+  let line = "";
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    if (line && displayWidth(line) + 1 + displayWidth(w) > max) {
+      out.push(line);
+      line = w;
+    } else line = line ? `${line} ${w}` : w;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
 const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
 export function columnsOf(rows: Record<string, unknown>[]): string[] {
@@ -360,7 +375,7 @@ export function formatOutput(s: Shaped, o: FormatOptions): string {
         const total = typeof b.total === "number" ? b.total : undefined;
         // A locked company shows a few rows and cannot be paged: say why, not "--page N" (QA 10.12).
         const note = ["locked_note", "note"].map((k) => b[k]).find((x) => typeof x === "string" && x.trim()) as string | undefined;
-        if (b.locked === true && note) lines.push(c.yellow(o.term, note));
+        if (b.locked === true && note) lines.push(...wrapText(note, o.term.columns).map((l) => c.yellow(o.term, l)));
         else if (total !== undefined && total > rows.length) lines.push(c.dim(o.term, `Showing ${rows.length} of ${total.toLocaleString("en-US")}. Next page: --page N, everything: --all.`));
         else if (b.has_more === true) lines.push(c.dim(o.term, `More rows available: --all, or follow next_cursor with --cursor.`));
         return lines.join("\n");

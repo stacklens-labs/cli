@@ -100,20 +100,28 @@ function report(e: unknown, ctx: Ctx | undefined, argv: string[], over: Partial<
   const out = ctx?.out ?? over.out ?? ((s: string) => process.stdout.write(s + "\n"));
   const machine = ctx ? ctx.machine : argv.includes("--json") || !(over.term?.isTTY ?? process.stdout.isTTY);
   const t = ctx?.term;
-  const ce =
+  const raw =
     e instanceof CliError
       ? e
       : new CliError(`Unexpected error: ${(e as Error)?.message ?? String(e)}`, EXIT.internal, "Please report it with `stacklens --version` and the command you ran.");
+  // Whoever reads a CLI error, person or agent, runs CLI commands: MCP tool names become commands (QA 10.12), and
+  // an empty message never reaches the screen.
+  const ce = new CliError(
+    humanizeToolNames(raw.message.trim() || `Something went wrong (exit ${raw.exitCode}).`),
+    raw.exitCode,
+    raw.hint ? humanizeToolNames(raw.hint) : undefined,
+    raw.apiCode,
+    raw.details,
+    raw.cliCode,
+    raw.extra,
+  );
   if (machine) {
     out(JSON.stringify(errorJson(ce)));
     if (!(e instanceof CliError) || ctx?.g.debug) err(String((e as Error)?.stack ?? e));
     return ce.exitCode;
   }
-  // A person reads command names, not MCP tool names (QA 10.12: "Find the slug with `stacklens_search`").
-  const message = humanizeToolNames(ce.message.trim() || `Something went wrong (exit ${ce.exitCode}).`);
-  const hint = ce.hint ? humanizeToolNames(ce.hint) : undefined;
-  err(t ? c.red(t, `Error: ${message}`) : `Error: ${message}`);
-  if (hint) err(t ? c.dim(t, hint) : hint);
+  err(t ? c.red(t, `Error: ${ce.message}`) : `Error: ${ce.message}`);
+  if (ce.hint) for (const line of ce.hint.split("\n")) err(t ? c.dim(t, line) : line);
   if (ctx?.g.debug && (ce.details || !(e instanceof CliError))) err(e instanceof CliError ? JSON.stringify(ce.details, null, 2) : String((e as Error)?.stack ?? e));
   return ce.exitCode;
 }
@@ -121,6 +129,11 @@ function report(e: unknown, ctx: Ctx | undefined, argv: string[], over: Partial<
 /** `--help` of a builtin: text, or the spec as JSON with --json. */
 function builtinHelpOut(ctx: Ctx, words: string[]): number {
   const b = findBuiltin(words);
+  // `auth --help`, `mcp --help`, `skill --help`: the group's own commands, not the root help (QA 10.12).
+  if (!b && words.length === 1 && BUILTIN_SPECS.some((x) => x.path[0] === words[0] && x.path.length > 1)) {
+    if (ctx.g.json || ctx.g.output === "json") return print(ctx, JSON.stringify(BUILTIN_SPECS.filter((x) => x.path[0] === words[0]).map(builtinSpecJson), null, 2));
+    return print(ctx, `${c.bold(ctx.term, `stacklens ${words[0]}`)}\n${groupText(ctx, words[0]!)}`);
+  }
   if (!b) return print(ctx, rootHelp(ctx.term));
   if (ctx.g.json || ctx.g.output === "json") return print(ctx, JSON.stringify(builtinSpecJson(b), null, 2));
   return print(ctx, builtinHelp(b, ctx.term));
@@ -306,6 +319,7 @@ async function tools(ctx: Ctx, sub: string[], rest: string[]): Promise<number> {
 async function mcpInstall(ctx: Ctx, sub: string[], rest: string[]): Promise<number> {
   const p = parseFlags(rest, [...GLOBAL_FLAGS, { name: "print", kind: "bool" }, { name: "project", kind: "bool" }]);
   const client = sub[1] ?? p.positionals[0];
+  if (!sub[0] && !client) return builtinHelpOut(ctx, ["mcp"]);
   if (sub[0] !== "install" || !client) return builtinHelpOut(ctx, ["mcp", "install"]);
   const a = ctx.auth();
   const plan = installPlan(clientId(client), { url: a.apiUrl, project: p.flags.project === true, env: ctx.env });
@@ -326,6 +340,7 @@ async function skill(ctx: Ctx, sub: string[], rest: string[]): Promise<number> {
   if (verb === "show" || (verb === "install" && p.flags.print)) {
     return print(ctx, ctx.g.json ? JSON.stringify({ name: "stacklens", text: skillText() }) : skillText().trimEnd());
   }
+  if (!verb) return builtinHelpOut(ctx, ["skill"]);
   if (verb !== "install") return builtinHelpOut(ctx, ["skill", "install"]);
   const asked = ((p.flags.agent as string[] | undefined) ?? ["claude-code"]).flatMap((x) => x.split(",")).map((x) => x.trim());
   const agents = asked.includes("all") ? [...SKILL_AGENTS] : asked.map((x) => {

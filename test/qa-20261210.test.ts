@@ -177,3 +177,52 @@ describe("through the real command path", () => {
     expect(readFileSync(j.env_profile.file, "utf8")).toContain("STACKLENS_API_KEY=");
   });
 });
+
+describe("0.1.3 QA round (TASK-4062)", () => {
+  it("a 404 whose body is not a JSON-RPC error says the status, not an empty Error", async () => {
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = (async () => new Response(JSON.stringify({ error: "not_in_stub" }), { status: 404, headers: { "content-type": "application/json" } })) as typeof fetch;
+    const r = await run(["search", "hubspot", "--json"], { env, fetchImpl: f });
+    const j = JSON.parse(r.out);
+    expect(j.error.message).toBe("Server answered 404.");
+  });
+  it("JSON errors name commands too: an agent of the CLI runs commands, not MCP tools", async () => {
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = fakeFetch({ stacklens_get_company: { error: { code: "scope_not_granted", type: "auth", message: 'This API key does not carry the "unlock" scope, so it cannot run stacklens_unlock_company.' } } });
+    const r = await run(["companies", "get", "stripe", "--json"], { env, fetchImpl: f });
+    const j = JSON.parse(r.out);
+    expect(j.error.message).toContain("`stacklens companies unlock`");
+    expect(j.error.message).not.toContain("stacklens_unlock_company");
+  });
+  it("the request id is its own line, not glued to the hint", async () => {
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = fakeFetch({ stacklens_search_companies: { error: { code: "invalid_parameter", type: "invalid_request", message: 'No software with slug "x" (uses).' }, request_id: "req_1" } });
+    const r = await run(["companies", "search", "--uses", "software:x"], { env, fetchImpl: f, term: ttyTerm() });
+    const lines = stripAnsi(r.err).split("\n");
+    expect(lines.some((l) => /^Request id: req_1$/.test(l.trim()))).toBe(true);
+  });
+  it("auth --help, mcp --help and skill --help list their own commands", async () => {
+    for (const g of ["auth", "mcp", "skill"]) {
+      const r = await run([g, "--help"]);
+      expect(r.out, g).toContain(`stacklens ${g} `);
+      expect(r.out.split("\n").every((l) => !l.trim() || l.includes(`stacklens ${g}`)), g).toBe(true);
+    }
+  });
+  it("a long locked note wraps to the terminal width", () => {
+    const note = "Only the top 10 technologies by score are shown. " .repeat(6).trim();
+    const out = stripAnsi(formatOutput(shape({ data: [{ product_name: "Python" }], total: 99, locked: true, locked_note: note }), { format: "table", term: ttyTerm({ columns: 60 }) }));
+    expect(out.split("\n").every((l) => l.length <= 60)).toBe(true);
+    expect(out.replace(/\s+/g, " ")).toContain(note);
+  });
+  it("an unknown country warns; a lower-case name is fixed silently", async () => {
+    const calls: Call[] = [];
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = fakeFetch({ stacklens_search_companies: { data: [], total: 0 } }, calls);
+    const a = await run(["companies", "search", "--country", "Narnia", "--json"], { env, fetchImpl: f });
+    expect(a.err).toContain('"Narnia" is not a country name');
+    JSON.parse(a.out);
+    const b = await run(["companies", "search", "--country", "germany", "--json"], { env, fetchImpl: f });
+    expect(b.err).not.toContain("Warning");
+    expect(calls.at(-1)?.args).toMatchObject({ country: "Germany" });
+  });
+});

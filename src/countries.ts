@@ -271,9 +271,22 @@ export const COUNTRY_BY_CODE: Record<string, string> = {
 /** A property that holds a country name: country, hq_country, company_hq_country, country_en. */
 const COUNTRY_KEY = /(^|_)country(_en)?$/;
 
+const NAMES = new Map(Object.values(COUNTRY_BY_CODE).map((n) => [n.toLowerCase(), n]));
+
+/** Country values the CLI could not recognise, for one warning (QA 10.12: `--country Narnia` → a silent 0). */
+export const unknownCountries = new Set<string>();
+
 function asName(v: unknown): unknown {
-  if (typeof v !== "string" || !/^[A-Za-z]{2}$/.test(v.trim())) return v;
-  return COUNTRY_BY_CODE[v.trim().toUpperCase()] ?? v;
+  if (typeof v !== "string") return v;
+  const t = v.trim();
+  if (/^[A-Za-z]{2}$/.test(t)) {
+    const n = COUNTRY_BY_CODE[t.toUpperCase()];
+    if (n) return n;
+  }
+  const n = NAMES.get(t.toLowerCase()); // "germany" → "Germany"
+  if (n) return n;
+  if (t && !t.includes("..")) unknownCountries.add(t);
+  return v;
 }
 
 /** Replaces two-letter codes under country keys, at any depth (`filters`, `filters.job_postings`). */

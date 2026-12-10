@@ -1,6 +1,6 @@
 {
   "name": "@stacklens/cli",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Multi-source technographics: find out which companies use which technologies, software and vendors, from your terminal or your AI agent. Every detection is cross-checked across 9 independent sources.",
   "keywords": [
     "stacklens",

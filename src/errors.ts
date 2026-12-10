@@ -144,7 +144,7 @@ export function apiError(err: ApiErrorBody, requestId?: string): CliError {
   const known = API_CODE_HINTS[code];
   const exit = known?.exit ?? (err.type ? TYPE_EXIT[err.type] : undefined) ?? EXIT.server;
   const lookup = code === "invalid_parameter" || code === "query_too_broad" ? lookupHint(err.message ?? "") : undefined;
-  const hint = [lookup ?? known?.hint, requestId ? `Request id: ${requestId}` : undefined].filter(Boolean).join(" ");
+  const hint = [lookup ?? known?.hint, requestId ? `Request id: ${requestId}` : undefined].filter(Boolean).join("\n");
   return new CliError(err.message ?? code, exit, hint || err.link, code, err, undefined, requestId ? { request_id: requestId } : undefined);
 }
 

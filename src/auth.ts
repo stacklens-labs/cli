@@ -115,7 +115,7 @@ export async function pollForGrant(base: string, code: DeviceCode, deps: DeviceD
   for (;;) {
     if (skipSleep) skipSleep = false;
     else await sleep(interval * 1000);
-    if (now() > deadline) throw new CliError("No approval in time.", EXIT.auth, `Wait again: stacklens login --complete (the sign-in lives ${Math.max(1, Math.round(code.expires_in / 60))} minutes), or start over: ${cmd} --json`, undefined, undefined, "approval_timeout");
+    if (now() > deadline) throw new CliError("No approval in time.", EXIT.auth, `Wait again: stacklens login --complete, or start over: ${cmd} --json`, undefined, undefined, "approval_timeout");
     const { status, json } = await post(base, "/api/cli/device/token", { device_code: code.device_code }, f);
     if (status === 200 && json && typeof json.api_key === "string") {
       return {

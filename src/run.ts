@@ -2,7 +2,7 @@
  * Run one tool call end to end: flags → arguments → validation → consent/price → call → paging →
  * output. Shared by curated commands and `stacklens tools call`.
  */
-import { countryNames } from "./countries.js";
+import { countryNames, unknownCountries } from "./countries.js";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -126,6 +126,11 @@ export function buildPlan(cmd: CommandDef, parsed: Parsed, props: PropFlag[], ct
   };
   if (!(cmd.flow === "buy" && extra["quote-token"])) checkArgs(schema, args, flagOf);
   args = countryNames(args); // `--country DE` → Germany: the API matches full names only (TASK-4060)
+  for (const u of unknownCountries) {
+    // Not an error: the data may hold a name this list lacks. But a zero must not look like a real zero.
+    ctx.err(`Warning: "${u}" is not a country name Stacklens knows. Country names: stacklens companies filter-values country`);
+  }
+  unknownCountries.clear();
   return { tool, args, docs: Boolean(cmd.docs), flow: cmd.flow, extra };
 }
 

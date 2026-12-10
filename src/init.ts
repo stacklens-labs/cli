@@ -172,7 +172,7 @@ export async function init(ctx: Ctx, rest: string[], firstQuery: () => Promise<v
         else if (r.already) ctx.err(c.dim(t, `  Agents get the key from ${tilde(r.file, ctx.env)} (already set up).`));
         else {
           ctx.err(`  ${c.green(t, "✓")} Key for agents: added to ${tilde(r.file, ctx.env)}`);
-          ctx.err(c.dim(t, "  Restart your agents, or open a new terminal, so they pick it up."));
+          ctx.err(c.dim(t, "  Quit and reopen your agents (Cursor, VS Code, Claude Code) and open a new terminal, so they pick it up."));
         }
       }
     }
