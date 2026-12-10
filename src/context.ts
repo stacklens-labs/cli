@@ -91,9 +91,20 @@ export function makeCtx(g: Globals, over: Partial<Ctx> = {}): Ctx {
   const ask = (q: string) =>
     new Promise<string>((resolve) => {
       const rl = createInterface({ input: process.stdin, output: process.stderr });
-      rl.question(q, (a) => {
+      // A terminal that cannot be read (stdin closed, or a read error) answers "" — the default — instead of
+      // hanging or crashing the process with an unhandled 'error' (TASK-4058).
+      const fail = () => {
+        process.stderr.write("\n");
         rl.close();
+      };
+      process.stdin.once("error", fail);
+      rl.once("close", () => {
+        process.stdin.off("error", fail);
+        resolve("");
+      });
+      rl.question(q, (a) => {
         resolve(a);
+        rl.close();
       });
     });
   const machine = over.machine ?? (g.json || g.output === "json" || !term.isTTY);

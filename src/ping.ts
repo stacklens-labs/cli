@@ -128,8 +128,14 @@ export function render(t: Term, state: PingState): string[] {
   return lines;
 }
 
+/**
+ * Ping ships with the AI assistant, not before it (owner, 10.12.2026: «персонаж будет в версии с агентом, где будет
+ * ИИ ассистент»). The sprites and states stay for that version; until then every screen prints its text alone.
+ */
+export const PING_SHIPS = false;
+
 export function pingEnabled(t: Term): boolean {
-  return t.pretty && t.color && !t.quiet && !t.ci;
+  return PING_SHIPS && t.pretty && t.color && !t.quiet && !t.ci;
 }
 
 /** One-line spinner frames: the antenna signal grows and fades. */

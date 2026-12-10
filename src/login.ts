@@ -348,11 +348,22 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
       rl = undefined;
     });
   } else ctx.err(c.dim(t, "Waiting for approval (Ctrl+C to cancel)…"));
+  // The terminal may refuse to be read (TASK-4058: Bun on macOS with stdin = /dev/tty emitted an 'error' nobody
+  // listened to, and the sign-in died on screen). Then the Enter shortcut is gone; the link on screen still works.
+  const stdinFailed = () => {
+    if (!rl) return;
+    rl.close();
+    rl = undefined;
+    ctx.err("");
+    ctx.err(c.dim(t, "Open the link above. Waiting for approval (Ctrl+C to cancel)…"));
+  };
+  if (rl) process.stdin.on("error", stdinFailed);
   const s = browserOk ? { update() {}, stop(f?: string) { if (f) ctx.err(f); } } : spinner(t, "Waiting for you to approve in the browser…");
   let grant: DeviceGrant;
   try {
     grant = await pollForGrant(a.apiUrl, code, { fetchImpl: ctx.fetchImpl, command: mode, onPoll: (st, i) => ctx.debug(`${st} → next poll in ${i}s`) });
   } finally {
+    process.stdin.off("error", stdinFailed);
     rl?.close();
     s.stop();
   }

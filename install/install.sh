@@ -127,7 +127,12 @@ if [ "$#" -gt 0 ]; then
   exec "$bin" init "$@"
 elif [ -t 2 ] && (: < /dev/tty) 2>/dev/null; then
   say ""
-  exec "$bin" init < /dev/tty
+  # The terminal's own device (/dev/ttys003), not the /dev/tty alias: the Bun-built binary on macOS cannot read the
+  # alias, and sign-in died at "Press Enter" (TASK-4058). /dev/tty stays the fallback where ps names no device.
+  tty_dev="/dev/$(ps -o tty= -p $$ 2>/dev/null | tr -d ' ')"
+  case "$tty_dev" in /dev/|/dev/\?|/dev/-) tty_dev=/dev/tty ;; esac
+  { [ -c "$tty_dev" ] && (: < "$tty_dev") 2>/dev/null; } || tty_dev=/dev/tty
+  exec "$bin" init < "$tty_dev"
 else
   say "Next: stacklens init"
 fi
