@@ -362,10 +362,10 @@ export const COMMANDS: CommandDef[] = [
 
   // ── docs (docs.stacklens.ai MCP, no key needed) ────────────────────────────────────────────
   { path: ["docs", "search"], tool: "search_docs", docs: true, summary: "Search the documentation", positionals: [{ name: "query", prop: "query" }], examples: ["stacklens docs search \"detector rules\""] },
-  { path: ["docs", "read"], aliases: [["docs", "get"]], tool: "get_page", docs: true, summary: "Read a documentation page", positionals: [{ name: "path", prop: "path" }] },
+  { path: ["docs", "read"], aliases: [["docs", "get"]], tool: "get_page", docs: true, summary: "Read a documentation page", positionals: [{ name: "path", prop: "path" }], examples: ["stacklens docs read /api/errors"] },
   { path: ["docs", "pages"], tool: "list_pages", docs: true, summary: "List documentation pages" },
   { path: ["docs", "methods"], tool: "list_api_methods", docs: true, summary: "List API methods" },
-  { path: ["docs", "method"], tool: "get_api_method", docs: true, summary: "Read one API method", positionals: [{ name: "name", prop: "name" }] },
+  { path: ["docs", "method"], tool: "get_api_method", docs: true, summary: "Read one API method", positionals: [{ name: "name", prop: "name" }], examples: ["stacklens docs method 'GET /v1/catalog/categories'"] },
 ];
 
 /**
@@ -478,8 +478,16 @@ export function commandForTool(tool: string): string | undefined {
 
 /** Server messages are written for agents and name MCP tools; a person at a terminal gets the command instead. */
 export function humanizeToolNames(text: string): string {
-  return text.replace(/`?\b(stacklens_[a-z_]+)\b`?/g, (m, tool: string) => {
-    const cmd = commandForTool(tool);
-    return cmd ? `\`${cmd}\`` : m;
-  });
+  return text
+    .replace(/`?\b(stacklens_[a-z_]+)\b`?/g, (m, tool: string) => {
+      const cmd = commandForTool(tool);
+      return cmd ? `\`${cmd}\`` : m;
+    })
+    .replace(new RegExp(`\`?\\b(${DOCS_TOOLS.join("|")})\\b\`?`, "g"), (m, tool: string) => {
+      // The docs door names its own tools ("Call list_pages…"): the CLI has a command for each (QA 0.1.4).
+      const c = COMMANDS.find((x) => x.docs && x.tool === tool);
+      return c ? `\`stacklens ${c.path.join(" ")}\`` : m;
+    });
 }
+
+const DOCS_TOOLS = ["search_docs", "get_page", "list_pages", "list_api_methods", "get_api_method"];

@@ -250,8 +250,7 @@ async function runCommand(ctx: Ctx, words: string[], rest: string[]): Promise<nu
   const { props, specs } = commandFlags(cmd, ctx.env);
   const parsed = parseFlags(rest, specs);
   const plan = buildPlan(cmd, parsed, props, ctx);
-  await execute(ctx, plan);
-  return EXIT.ok;
+  return (await execute(ctx, plan)) ?? EXIT.ok;
 }
 
 // ─── tools list | describe | call ──────────────────────────────────────────────────────────────
@@ -308,8 +307,7 @@ async function tools(ctx: Ctx, sub: string[], rest: string[]): Promise<number> {
     const { props, specs } = commandFlags(cmd, ctx.env, true);
     const parsed = parseFlags(restNoName, specs);
     const plan = buildPlan(cmd, parsed, props, ctx, true);
-    await execute(ctx, plan);
-    return EXIT.ok;
+    return (await execute(ctx, plan)) ?? EXIT.ok;
   }
   throw usageError(`Unknown: stacklens tools ${verb}.`, "Use list, describe or call.");
 }

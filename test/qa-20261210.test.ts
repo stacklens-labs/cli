@@ -226,3 +226,52 @@ describe("0.1.3 QA round (TASK-4062)", () => {
     expect(calls.at(-1)?.args).toMatchObject({ country: "Germany" });
   });
 });
+
+describe("0.1.4 QA round (TASK-4063)", () => {
+  it("docs read and docs method help examples are real pages and methods", async () => {
+    const calls: Call[] = [];
+    const f = fakeFetch({ get_page: { path: "/api/errors" }, get_api_method: { name: "GET /v1/catalog/categories" } }, calls);
+    for (const [cmd, want] of [["read", "/api/errors"], ["method", "GET /v1/catalog/categories"]] as const) {
+      const h = await run(["docs", cmd, "--help"]);
+      expect(h.out, cmd).toContain(want);
+      expect(h.out).not.toContain("/api/overview");
+      expect(h.out).not.toContain("Q1 targets");
+    }
+    const r = await run(["docs", "method", "GET /v1/catalog/categories", "--json"], { fetchImpl: f });
+    expect(r.code).toBe(0);
+    expect(calls.at(-1)?.args).toMatchObject({ name: "GET /v1/catalog/categories" });
+  });
+  it("docs tool names become commands", () => {
+    expect(humanizeToolNames("Call list_pages for every page and its path, or search_docs to find it.")).toBe(
+      "Call `stacklens docs pages` for every page and its path, or `stacklens docs search` to find it.",
+    );
+  });
+  it("the locked note names the command, not the MCP tool", () => {
+    const out = stripAnsi(formatOutput(shape({ data: [{ product_name: "Python" }], total: 99, locked: true, locked_note: "`stacklens_unlock_company` reveals it." }), { format: "table", term: ttyTerm() }));
+    expect(out).toContain("`stacklens companies unlock` reveals it.");
+  });
+  it("buy without the unlock permission says it cannot buy, not that it cannot quote", async () => {
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = fakeFetch({ stacklens_quote_technographics: { error: { code: "scope_not_granted", type: "auth", message: 'This API key does not carry the "unlock" scope, so it cannot run stacklens_quote_technographics.' } } });
+    const r = await run(["technographics", "buy", "software:hubspot-crm", "--no-input", "--json"], { env, fetchImpl: f });
+    const j = JSON.parse(r.out);
+    expect(j.error.message).toContain("cannot buy technographics");
+    expect(j.error.message).not.toContain("quote");
+    expect(r.code).toBe(4);
+  });
+  it("--all keeps the rows it fetched when a later page is refused, and the exit code says so", async () => {
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = fakeFetch({
+      stacklens_search_companies: (a: Record<string, unknown>) =>
+        a.page === 2
+          ? { error: { code: "row_budget_exhausted", type: "rate_limit", message: "Daily row budget is used up." } }
+          : { data: [{ name: "A" }, { name: "B" }], total: 9, has_more: true, page: 1 },
+    });
+    const r = await run(["companies", "search", "--country", "Germany", "--all", "--json"], { env, fetchImpl: f });
+    const j = JSON.parse(r.out);
+    expect(j.data.map((x: { name: string }) => x.name)).toEqual(["A", "B"]);
+    expect(j._meta.incomplete.code).toBe("row_budget_exhausted");
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("Stopped after 2 rows");
+  });
+});

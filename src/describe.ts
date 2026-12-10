@@ -53,7 +53,7 @@ function flagType(s: JsonSchema): string {
 
 const PLACEHOLDER: Record<string, string> = {
   query: "hubspot", slug: "stripe", catalog_type: "software", company: "stripe.com", product: "hubspot.com",
-  name: "'Q1 targets'", column: "country", path: "/api/overview",
+  name: "'Q1 targets'", column: "country", path: "/api/errors",
 };
 
 /** A runnable example for a command that has none: placeholders only where an id is needed. */

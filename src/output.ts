@@ -6,7 +6,7 @@
  * ALWAYS present in json/jsonl/yaml output when the server returned them — `--quiet` never hides it.
  */
 import { c, displayWidth, padEnd, stripAnsi, truncate, type Term } from "./term.js";
-import { commandForHint } from "./commands.js";
+import { commandForHint, humanizeToolNames } from "./commands.js";
 import { usageError } from "./errors.js";
 
 export type Format = "json" | "jsonl" | "csv" | "yaml" | "table";
@@ -20,6 +20,8 @@ export interface Meta {
   rate_limit?: unknown;
   pages?: number;
   truncated_at?: number;
+  /** `--all` stopped early (a later page refused): what the rows lack and why. */
+  incomplete?: { code: string; message: string; exit_code: number };
 }
 
 export interface Shaped {
@@ -375,7 +377,7 @@ export function formatOutput(s: Shaped, o: FormatOptions): string {
         const total = typeof b.total === "number" ? b.total : undefined;
         // A locked company shows a few rows and cannot be paged: say why, not "--page N" (QA 10.12).
         const note = ["locked_note", "note"].map((k) => b[k]).find((x) => typeof x === "string" && x.trim()) as string | undefined;
-        if (b.locked === true && note) lines.push(...wrapText(note, o.term.columns).map((l) => c.yellow(o.term, l)));
+        if (b.locked === true && note) lines.push(...wrapText(humanizeToolNames(note), o.term.columns).map((l) => c.yellow(o.term, l)));
         else if (total !== undefined && total > rows.length) lines.push(c.dim(o.term, `Showing ${rows.length} of ${total.toLocaleString("en-US")}. Next page: --page N, everything: --all.`));
         else if (b.has_more === true) lines.push(c.dim(o.term, `More rows available: --all, or follow next_cursor with --cursor.`));
         return lines.join("\n");

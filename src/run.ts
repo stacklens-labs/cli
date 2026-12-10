@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { GLOBAL_FLAGS, GLOBAL_NAMES, parseFlags, type FlagSpec, type Parsed } from "./args.js";
 import type { CommandDef, Positional } from "./commands.js";
+import { humanizeToolNames } from "./commands.js";
 import type { Ctx } from "./context.js";
 import { keySourceLabel } from "./config.js";
 import { CliError, EXIT, refusedKey, usageError } from "./errors.js";
@@ -278,7 +279,7 @@ async function guard(ctx: Ctx, plan: Plan, risk: Risk, call: Caller): Promise<Gu
 
 // ─── execute ─────────────────────────────────────────────────────────────────────────────────
 
-export async function execute(ctx: Ctx, plan: Plan): Promise<void> {
+export async function execute(ctx: Ctx, plan: Plan): Promise<number | void> {
   const risk: Risk = plan.docs ? "read" : riskOf(plan.tool.name, plan.args, plan.tool.annotations, plan.tool._meta);
   const supportsDryRun = Boolean(plan.tool.inputSchema.properties?.dry_run);
   const loggedIn = Boolean(ctx.auth().apiKey);
@@ -309,7 +310,9 @@ export async function execute(ctx: Ctx, plan: Plan): Promise<void> {
       if (plan.docs) throw e;
       // Keys approved on /cli default to `read`: a spend with one needs a new key, not a retry.
       if (e instanceof CliError && e.apiCode === "scope_not_granted" && (risk === "spend" || risk === "standing")) {
-        throw new CliError(e.message, EXIT.refused, "Approve a new key with the unlock permission: stacklens login", e.apiCode, e.details, undefined, e.extra);
+        // `buy` quotes first: the refusal names the quote tool, which reads as the wrong command (QA 0.1.4).
+        const msg = plan.flow === "buy" ? "This API key does not carry the \"unlock\" permission, so it cannot buy technographics." : e.message;
+        throw new CliError(msg, EXIT.refused, "Approve a new key with the unlock permission: stacklens login", e.apiCode, e.details, undefined, e.extra);
       }
       throw refusedKey(e, source);
     }
@@ -321,7 +324,12 @@ export async function execute(ctx: Ctx, plan: Plan): Promise<void> {
   const args = guarded.args;
   const name = plan.flow === "buy" ? "stacklens_buy_technographics" : plan.tool.name;
 
-  if (ctx.g.all) return emit(ctx, await paginate(ctx, plan.tool, name, args, call));
+  if (ctx.g.all) {
+    const all = await paginate(ctx, plan.tool, name, args, call);
+    emit(ctx, all);
+    // The rows are out; the exit code still says the list is incomplete.
+    return all.meta?.incomplete?.exit_code ?? EXIT.ok;
+  }
 
   const s = spinner(ctx.term, risk === "spend" ? "On it…" : "Exploring…");
   let payload: Record<string, unknown>;
@@ -344,11 +352,21 @@ async function paginate(ctx: Ctx, tool: ToolDef, name: string, args: Record<stri
   let pages = 0;
   let page = typeof args.page === "number" ? args.page : 1;
   let cursor: string | undefined = typeof args.cursor === "string" ? args.cursor : undefined;
+  let stopped: CliError | undefined;
   const s = spinner(ctx.term, "Fetching…");
   try {
     for (;;) {
       const a = { ...args, ...(byPage ? { page } : {}), ...(byCursor && cursor ? { cursor } : {}) };
-      const sh = shape(await call(name, a));
+      let sh: Shaped;
+      try {
+        sh = shape(await call(name, a));
+      } catch (e) {
+        // A later page refused (the daily row budget, a rate limit): the rows already fetched were paid for in the
+        // budget, so they are returned with the reason instead of thrown away (QA 0.1.4).
+        if (!rows.length || !(e instanceof CliError)) throw e;
+        stopped = e;
+        break;
+      }
       pages++;
       last = sh;
       if (!sh.rows) break;
@@ -375,7 +393,17 @@ async function paginate(ctx: Ctx, tool: ToolDef, name: string, args: Record<stri
   const b = { ...(last.body as Record<string, unknown>), data: kept, page: undefined, next: undefined, next_cursor: undefined, has_more: undefined };
   for (const k of Object.keys(b)) if ((b as Record<string, unknown>)[k] === undefined) delete (b as Record<string, unknown>)[k];
   if (rows.length >= ctx.g.maxRows && !ctx.term.quiet) ctx.err(c.dim(ctx.term, `Stopped at --max-rows ${ctx.g.maxRows}. Raise it to fetch more.`));
-  return { rows: kept, body: b, meta: { ...last.meta, pages, ...(truncated || rows.length >= ctx.g.maxRows ? { truncated_at: ctx.g.maxRows } : {}) } };
+  if (stopped) ctx.err(c.yellow(ctx.term, `Stopped after ${kept.length.toLocaleString("en-US")} rows: ${humanizeToolNames(stopped.message)}${stopped.hint ? ` ${humanizeToolNames(stopped.hint)}` : ""}`));
+  return {
+    rows: kept,
+    body: b,
+    meta: {
+      ...last.meta,
+      pages,
+      ...(truncated || rows.length >= ctx.g.maxRows ? { truncated_at: ctx.g.maxRows } : {}),
+      ...(stopped ? { incomplete: { code: stopped.apiCode ?? stopped.cliCode ?? "stopped", message: stopped.message, exit_code: stopped.exitCode } } : {}),
+    },
+  };
 }
 
 async function save(ctx: Ctx, payload: Record<string, unknown>, path: string): Promise<void> {
