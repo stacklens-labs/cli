@@ -236,13 +236,18 @@ export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: 
   let used = 0;
   for (let i = 0; i < cols.length; i++) {
     const w = Math.max(4, widths[i]!);
-    if (used + w + (kept.length ? gap : 0) > t.columns && kept.length >= 2) continue;
+    // Columns named in --select are all shown, narrowed instead (Mac QA 0.1.8: the fifth selected column was dropped
+    // and named "1 more column", the one thing the person asked for).
+    if (!columns && used + w + (kept.length ? gap : 0) > t.columns && kept.length >= 2) continue;
     kept.push(i);
     used += w + (kept.length > 1 ? gap : 0);
   }
-  if (used > t.columns && kept.length) {
+  // Too wide: take a character at a time from the widest kept column, down to 6 (a header stays readable).
+  while (used > t.columns && kept.length) {
     const widest = kept.reduce((a, b) => (widths[b]! > widths[a]! ? b : a));
-    widths[widest] = Math.max(6, widths[widest]! - (used - t.columns));
+    if (widths[widest]! <= 6) break;
+    widths[widest] = widths[widest]! - 1;
+    used -= 1;
   }
   const dropped = cols.filter((_, i) => !kept.includes(i));
   const line = (vals: string[], header: boolean) =>
@@ -257,7 +262,8 @@ export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: 
       .replace(/\s+$/, "");
   const out = [line(cols, true), ...cells.map((r) => line(r, false))];
   if (dropped.length) {
-    const named = dropped.slice(0, 5).join(", ") + (dropped.length > 5 ? ", …" : "");
+    // "and N more", not ", …": the sentence ends with its own period (Mac QA 0.1.8: "…, hq_city, ….").
+    const named = dropped.slice(0, 5).join(", ") + (dropped.length > 5 ? ` and ${dropped.length - 5} more` : "");
     // The way out is the part that must survive a narrow terminal: the names wrap, the hint is never cut (Mac QA 0.1.7).
     for (const l of wrapText(`${dropped.length} more column${dropped.length > 1 ? "s" : ""}: ${named}. See them with --select or -o json.`, t.columns)) out.push(c.dim(t, l));
   }
@@ -283,6 +289,9 @@ export function renderRecord(obj: Record<string, unknown>, t: Term, indent = "")
 }
 
 export function csvCell(v: unknown): string {
+  // A number is data, not a formula: `-1.58` stays `-1.58` (Mac QA 0.1.8: `'-1.58` broke the import). Only text that a
+  // spreadsheet would run gets the leading apostrophe.
+  if (typeof v === "number" || typeof v === "bigint") return String(v);
   const s =
     v === null || v === undefined
       ? ""
@@ -291,7 +300,8 @@ export function csvCell(v: unknown): string {
         : typeof v === "object"
           ? JSON.stringify(v)
           : String(v);
-  return /[",\n\r]/.test(s) || /^[=+\-@\t]/.test(s) ? `"${(/^[=+\-@\t]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s;
+  const formula = /^[=+\-@\t]/.test(s) && !/^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(s);
+  return /[",\n\r]/.test(s) || formula ? `"${(formula ? "'" : "") + s.replace(/"/g, '""')}"` : s;
 }
 
 export function toCsv(rows: Record<string, unknown>[], columns?: string[]): string {

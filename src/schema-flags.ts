@@ -75,6 +75,26 @@ export function readJsonArg(raw: string, what: string): unknown {
   }
 }
 
+/** A list flag's `@file` or `-`: a JSON array as is, otherwise one value per non-empty line. */
+export function readListArg(raw: string, what: string): unknown[] {
+  let text: string;
+  try {
+    text = raw === "-" ? readFileSync(0, "utf8") : readFileSync(raw.slice(1), "utf8");
+  } catch (e) {
+    throw usageError(`${what}: cannot read ${raw.slice(1)} (${(e as Error).message}).`);
+  }
+  if (/^\s*\[/.test(text)) {
+    let v: unknown;
+    try {
+      v = JSON.parse(text);
+    } catch {
+      throw usageError(`${what}: ${raw === "-" ? "stdin" : raw.slice(1)} starts like a JSON array but is not valid JSON.`);
+    }
+    if (Array.isArray(v)) return v;
+  }
+  return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+}
+
 /** `k=v` value: JSON when it parses, a list when it has commas, else the string. */
 export function looseValue(v: string): unknown {
   try {
@@ -136,6 +156,9 @@ export function convertProp(raw: string | string[] | boolean, pf: Pick<PropFlag,
     return obj;
   }
   if (t.includes("array")) {
+    // `--rows @rows.json` / `--rows -`: the file IS the list (Mac QA 0.1.8: it went to the server as the one row
+    // "@rows.json"). A JSON array gives its items; any other text, one item per non-empty line.
+    if (list.length === 1 && (list[0] === "-" || list[0]!.startsWith("@"))) return readListArg(list[0]!, `--${pf.flag}`);
     const item = s.items ?? { type: "string" };
     const split = item.enum || typesOf(item).every((x) => x === "integer" || x === "number");
     const values = split ? list.flatMap((x) => x.split(",").map((v) => v.trim()).filter(Boolean)) : list;

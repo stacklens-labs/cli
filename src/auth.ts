@@ -41,7 +41,9 @@ export interface DeviceDeps {
   fetchImpl?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
-  onPoll?: (state: "pending" | "slow_down", nextIntervalSec: number) => void;
+  onPoll?: (state: "pending" | "slow_down" | "rate_limited", nextIntervalSec: number) => void;
+  /** A person at a terminal: hints name `stacklens login`, not the agent's `--json` / `--complete` steps. */
+  human?: boolean;
   /** Ask once right away (`login --complete`: the person may have approved already). */
   immediate?: boolean;
   /** Which command started this flow: hints to start over name it (`signup` restarts as `signup`). */
@@ -50,7 +52,7 @@ export interface DeviceDeps {
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-async function post(base: string, path: string, body: unknown, f: FetchLike): Promise<{ status: number; json: Record<string, unknown> | null }> {
+async function post(base: string, path: string, body: unknown, f: FetchLike): Promise<{ status: number; json: Record<string, unknown> | null; retryAfter?: number }> {
   let res: Response;
   try {
     res = await f(`${base}${path}`, {
@@ -69,7 +71,8 @@ async function post(base: string, path: string, body: unknown, f: FetchLike): Pr
   } catch {
     /* handled by callers */
   }
-  return { status: res.status, json };
+  const ra = Number(res.headers?.get?.("retry-after"));
+  return { status: res.status, json, ...(Number.isFinite(ra) && ra > 0 ? { retryAfter: ra } : {}) };
 }
 
 /**
@@ -114,8 +117,11 @@ export function deviceInfo(): { hostname: string; os: string } {
 
 export async function requestDeviceCode(base: string, mode: "login" | "signup", deps: DeviceDeps = {}): Promise<DeviceCode> {
   const f = deps.fetchImpl ?? fetch;
-  const { status, json } = await post(base, "/api/cli/device/code", { client: `stacklens-cli/${VERSION}`, ...deviceInfo(), mode }, f);
-  if (status === 429) throw new CliError("Too many sign-in attempts from this network.", EXIT.refused, "Wait a few minutes and try again.");
+  const { status, json, retryAfter } = await post(base, "/api/cli/device/code", { client: `stacklens-cli/${VERSION}`, ...deviceInfo(), mode }, f);
+  if (status === 429) {
+    const min = Math.max(1, Math.ceil((retryAfter ?? 300) / 60));
+    throw new CliError("Too many sign-in attempts from this network.", EXIT.refused, `Try again in ${min > 1 ? `${min} minutes` : "a minute"}.`, undefined, undefined, "rate_limited", { retry_after: retryAfter ?? null });
+  }
   if (status === 404) {
     throw new CliError(
       "This server does not offer terminal sign-in yet.",
@@ -148,8 +154,32 @@ export async function pollForGrant(base: string, code: DeviceCode, deps: DeviceD
   for (;;) {
     if (skipSleep) skipSleep = false;
     else await sleep(interval * 1000);
-    if (now() > deadline) throw new CliError("No approval in time.", EXIT.auth, `Wait again: stacklens login --complete, or start over: ${cmd} --json`, undefined, undefined, "approval_timeout");
-    const { status, json } = await post(base, "/api/cli/device/token", { device_code: code.device_code }, f);
+    if (now() > deadline) {
+      throw new CliError("No approval in time.", EXIT.auth, deps.human ? `Run \`${cmd}\` again.` : `Wait again: stacklens login --complete, or start over: ${cmd} --json`, undefined, undefined, "approval_timeout");
+    }
+    const { status, json, retryAfter } = await post(base, "/api/cli/device/token", { device_code: code.device_code }, f);
+    // Too many polls from this network (Mac QA 0.1.8: ten sign-ins in a row, then every new one quit with exit 7 while
+    // the browser could still approve). Wait as asked and keep polling while the code lives; quit only when the wait
+    // outlasts the code, saying how long.
+    if (status === 429) {
+      const wait = Math.max(interval + 5, retryAfter ?? 0);
+      if (now() + wait * 1000 > deadline) {
+        const min = Math.ceil(wait / 60);
+        throw new CliError(
+          `Too many sign-in attempts from this network. The server asks to wait ${min > 1 ? `${min} minutes` : "a minute"}, longer than this code lives.`,
+          EXIT.server,
+          `Try again in ${min > 1 ? `${min} minutes` : "a minute"}: ${cmd}`,
+          undefined,
+          undefined,
+          "rate_limited",
+          { retry_after: wait },
+        );
+      }
+      deps.onPoll?.("rate_limited", wait);
+      await sleep(wait * 1000);
+      skipSleep = true;
+      continue;
+    }
     if (status === 200 && json && typeof json.api_key === "string") {
       return {
         api_key: json.api_key,
@@ -174,7 +204,7 @@ export async function pollForGrant(base: string, code: DeviceCode, deps: DeviceD
         deps.onPoll?.("slow_down", interval);
         continue;
       case "expired_token":
-        throw new CliError("The code expired (or is unknown) before it was approved.", EXIT.auth, `Run \`${cmd}\` again (agents: \`${cmd} --json\`).`, undefined, undefined, "expired_token");
+        throw new CliError("The code expired (or is unknown) before it was approved.", EXIT.auth, deps.human ? `Run \`${cmd}\` again.` : `Run \`${cmd}\` again (agents: \`${cmd} --json\`).`, undefined, undefined, "expired_token");
       case "access_denied":
         throw new CliError("Sign-in was denied in the browser.", EXIT.refused, `Run \`${cmd}\` again if that was a mistake.`, undefined, undefined, "access_denied");
       default:

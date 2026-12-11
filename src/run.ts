@@ -8,7 +8,8 @@ import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { GLOBAL_FLAGS, GLOBAL_NAMES, parseFlags, type FlagSpec, type Parsed } from "./args.js";
 import type { CommandDef, Positional } from "./commands.js";
-import { humanizeToolNames } from "./commands.js";
+import { COMMANDS, humanizeToolNames } from "./commands.js";
+import { scopeHint } from "./errors.js";
 import type { Ctx } from "./context.js";
 import { keySourceLabel } from "./config.js";
 import { CliError, EXIT, refusedKey, usageError } from "./errors.js";
@@ -24,6 +25,8 @@ export interface Plan {
   args: Record<string, unknown>;
   docs: boolean;
   flow?: CommandDef["flow"];
+  /** The command as typed, for questions: `stacklens tables archive 0a30…` (not the tool's name, Mac QA 0.1.8). */
+  command?: string;
   /** Extra non-schema flags the flow reads (--quote-token, --save). */
   extra: Record<string, string | boolean | string[]>;
 }
@@ -132,7 +135,10 @@ export function buildPlan(cmd: CommandDef, parsed: Parsed, props: PropFlag[], ct
     ctx.err(`Warning: "${u}" is not a country name Stacklens knows. Country names: stacklens companies filter-values country`);
   }
   unknownCountries.clear();
-  return { tool, args, docs: Boolean(cmd.docs), flow: cmd.flow, extra };
+  const shown = ["stacklens", ...cmd.path, ...words.slice(0, pos.filter((p) => !p.variadic).length)];
+  if (args.action !== undefined && cmd.fixed?.action === undefined) shown.push("--action", String(args.action));
+  const command = raw ? undefined : shown.join(" ");
+  return { tool, args, docs: Boolean(cmd.docs), flow: cmd.flow, extra, command };
 }
 
 // ─── consent and price ───────────────────────────────────────────────────────────────────────
@@ -177,10 +183,37 @@ function budget(ctx: Ctx, cost: number, what: string): void {
 const n = (x: unknown) => (typeof x === "number" ? x.toLocaleString("en-US") : String(x ?? "?"));
 
 function summaryLine(plan: Plan): string {
+  if (plan.command) return `run \`${plan.command}\``;
   const a = plan.args;
   const target = a.action ? `${plan.tool.name.replace(/^stacklens_/, "")} ${a.action}` : plan.tool.name.replace(/^stacklens_/, "");
   const id = ["detector_id", "table_id", "list_id", "webhook_id", "team_id", "project_id", "url", "name"].map((k) => a[k]).find((v) => typeof v === "string");
   return `${target}${id ? ` (${id})` : ""}`;
+}
+
+/**
+ * Why a `confirm` call asks, said per action (Mac QA 0.1.8: one sentence, "it cannot be undone, or it reaches people
+ * or systems outside Stacklens", was asked before an archive that `unarchive` undoes). No reason is invented: an
+ * action this table does not know gets none.
+ */
+export function confirmReason(tool: string, args: Record<string, unknown>): string {
+  const act = String(args.action ?? "");
+  if (act === "archive" || act === "archive_many") {
+    const undo = COMMANDS.find((x) => x.tool === tool && !x.docs && x.fixed?.action === "unarchive");
+    return undo ? `You can undo it with \`stacklens ${undo.path.join(" ")}\`.` : "";
+  }
+  if (tool === "stacklens_manage_webhooks") {
+    if (act === "test") return "It sends a test event to the webhook's URL.";
+    if (act === "delete") return "It cannot be undone.";
+    return `Stacklens will send your events to ${typeof args.url === "string" ? args.url : "the webhook's URL"}.`;
+  }
+  if (tool === "stacklens_manage_team") {
+    if (act === "invite") return "It emails each person an invitation.";
+    if (act === "set_role" || act === "remove_member") return "It changes what that person can do on your team.";
+  }
+  if (["delete", "delete_many", "forget_aliases", "replace"].includes(act)) return "It cannot be undone.";
+  if (["remove", "remove_companies"].includes(act)) return "They are removed for everyone on your team.";
+  if (["decline_all", "reject_rows"].includes(act)) return "It applies to every selected row.";
+  return "";
 }
 
 type Caller = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -194,12 +227,7 @@ type Guarded = { args: Record<string, unknown> } | { done: Record<string, unknow
  * for 1 credit?" and refused only after "yes". Advisory: unknown scopes, or a tool without `_meta` scope (an older
  * server), fall through to the old path, and the server still enforces.
  */
-/** The approval page's own words for a permission: `login` has no flag for it, the page has a checkbox (Mac QA 0.1.7). */
-const SCOPE_CHECKBOX: Record<string, string> = { unlock: "Unlock companies", signals: "Manage detectors", tables: "Manage tables", export: "Create exports", admin: "Manage teams and members" };
-export function scopeHint(scope: string): string {
-  const box = SCOPE_CHECKBOX[scope];
-  return `Run \`stacklens login\` again and, on the approval page, tick ${box ? `"${box}"` : `the "${scope}" permission`}.`;
-}
+export { scopeHint } from "./errors.js";
 
 async function missingScope(ctx: Ctx, plan: Plan, call: Caller): Promise<string | null> {
   const need = plan.tool._meta?.["ai.stacklens/scope"];
@@ -238,7 +266,8 @@ async function guard(ctx: Ctx, plan: Plan, risk: Risk, call: Caller): Promise<Gu
     }
   }
   if (risk === "confirm") {
-    await consent(ctx, `This will ${summaryLine(plan)}: it cannot be undone, or it reaches people or systems outside Stacklens. Continue?`);
+    const why = confirmReason(plan.tool.name, plan.args);
+    await consent(ctx, `This will ${summaryLine(plan)}.${why ? ` ${why}` : ""} Continue?`);
     return { args: plan.args };
   }
   if (risk === "standing") {
@@ -326,11 +355,25 @@ async function guard(ctx: Ctx, plan: Plan, risk: Risk, call: Caller): Promise<Gu
 
 // ─── execute ─────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Whether the server's own `dry_run` previews THIS call. A schema that has `dry_run` is not enough: on
+ * `stacklens_manage_company_lists` it is honoured only by the resolve actions, and `lists create --dry-run` created the
+ * list (Mac QA 0.1.8). Unlock is priced by its own flow. Anything else gets the local preview, which sends nothing.
+ */
+const SERVER_DRY_RUN: Record<string, (a: Record<string, unknown>) => boolean> = {
+  stacklens_manage_company_lists: (a) => ["accept_all", "decline_all", "confirm_rows", "reject_rows"].includes(String(a.action ?? "")),
+};
+export function serverPreviews(tool: string, args: Record<string, unknown>, schemaHasDryRun: boolean): boolean {
+  if (!schemaHasDryRun || tool === "stacklens_unlock_company") return false;
+  const rule = SERVER_DRY_RUN[tool];
+  return rule ? rule(args) : false;
+}
+
 export async function execute(ctx: Ctx, plan: Plan): Promise<number | void> {
   const risk: Risk = plan.docs ? "read" : riskOf(plan.tool.name, plan.args, plan.tool.annotations, plan.tool._meta);
-  const supportsDryRun = Boolean(plan.tool.inputSchema.properties?.dry_run);
+  const supportsDryRun = serverPreviews(plan.tool.name, plan.args, Boolean(plan.tool.inputSchema.properties?.dry_run));
   const loggedIn = Boolean(ctx.auth().apiKey);
-  if (ctx.g.dryRun && supportsDryRun && loggedIn && !plan.docs && plan.tool.name !== "stacklens_unlock_company") {
+  if (ctx.g.dryRun && supportsDryRun && loggedIn && !plan.docs) {
     plan.args.dry_run = true; // the server's own preview, free and changes nothing
   } else if (ctx.g.dryRun) {
     // No network, no login: exactly what would be sent.

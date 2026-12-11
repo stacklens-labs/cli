@@ -141,13 +141,30 @@ export function lookupHint(message: string): string | undefined {
   return undefined;
 }
 
+/** The approval page's own words for a permission: `login` has no flag for it, the page has a checkbox (Mac QA 0.1.7). */
+const SCOPE_CHECKBOX: Record<string, string> = { unlock: "Unlock companies", signals: "Manage detectors", tables: "Manage tables", export: "Create exports", autospend: "Turn on automatic spending" };
+export function scopeHint(scope: string): string {
+  // The approval page never offers `admin` (team and member changes stay in the app): a key with it comes from the
+  // app's API keys page. Mac QA 0.1.8: the hint sent people to a checkbox that is not there.
+  if (scope === "admin") {
+    return 'Keys approved by `stacklens login` never carry "Manage teams and members". Create a key with it in the app (API keys), then run: stacklens login --with-key';
+  }
+  const box = SCOPE_CHECKBOX[scope];
+  return `Run \`stacklens login\` again and, on the approval page, tick ${box ? `"${box}"` : `the "${scope}" permission`}.`;
+}
+
 export function apiError(err: ApiErrorBody, requestId?: string): CliError {
   const code = err.code ?? "unknown_error";
   const known = API_CODE_HINTS[code];
   const exit = known?.exit ?? (err.type ? TYPE_EXIT[err.type] : undefined) ?? EXIT.server;
   const lookup = code === "invalid_parameter" || code === "query_too_broad" ? lookupHint(err.message ?? "") : undefined;
-  const hint = [lookup ?? known?.hint, requestId ? `Request id: ${requestId}` : undefined].filter(Boolean).join("\n");
-  return new CliError(err.message ?? code, exit, hint || err.link, code, err, undefined, requestId ? { request_id: requestId } : undefined);
+  // The server names the missing scope ("does not carry the \"admin\" scope"): the hint names its checkbox.
+  const scope = code === "scope_not_granted" ? /"([a-z_]+)" (?:scope|permission)/.exec(err.message ?? "")?.[1] : undefined;
+  const hint = [lookup ?? (scope ? scopeHint(scope) : known?.hint), requestId ? `Request id: ${requestId}` : undefined].filter(Boolean).join("\n");
+  // The server's own advice ("Create a key with that scope, or use a read-only tool.") is what the hint now says
+  // precisely: two lines of the same advice (Mac QA 0.1.8).
+  const message = scope ? (err.message ?? code).replace(/\s*Create a key with that scope[^.]*\.\s*$/, "") : err.message ?? code;
+  return new CliError(message, exit, hint || err.link, code, err, undefined, requestId ? { request_id: requestId } : undefined);
 }
 
 export function knownApiCodes(): string[] {

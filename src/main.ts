@@ -7,10 +7,10 @@
  */
 import { GLOBAL_FLAGS, didYouMean, parseFlags, splitCommand } from "./args.js";
 import { BUILTIN_SPECS, findBuiltin } from "./builtins.js";
-import { allPaths, COMMANDS, commandsUnder, findCommand, GROUP_SUMMARY, humanizeToolNames, RAW_ONLY, type CommandDef } from "./commands.js";
+import { allPaths, COMMANDS, commandsUnder, findCommand, GROUP_SUMMARY, humanizeToolNames, RAW_ONLY, setCurrentCommand, type CommandDef } from "./commands.js";
 import { complete, completionScript } from "./completion.js";
 import { maskKey } from "./config.js";
-import { globalsFrom, makeCtx, type Ctx } from "./context.js";
+import { globalsFrom, makeCtx, type Ctx, printsJson } from "./context.js";
 import { builtinSpecJson, commandSpec, commandsJson, toolJson } from "./describe.js";
 import { doctor, fixPermissions, renderChecks } from "./doctor.js";
 import { CliError, EXIT, errorJson, usageError } from "./errors.js";
@@ -204,7 +204,8 @@ async function dispatch(ctx: Ctx, words: string[], rest: string[]): Promise<numb
       if (p.flags.fix) fixPermissions(ctx);
       const s = spinner(ctx.term, "Checking…");
       const r = await doctor(ctx).finally(() => s.stop());
-      if (ctx.machine) ctx.out(JSON.stringify(r, null, 2));
+      // A named `-o table` wins over a pipe (Mac QA 0.1.8: `doctor -o table | cat` printed JSON).
+      if (printsJson(ctx)) ctx.out(JSON.stringify(r, null, 2));
       else ctx.out(renderChecks(ctx, r.checks));
       return r.ok ? EXIT.ok : EXIT.internal;
     }
@@ -243,6 +244,7 @@ async function runCommand(ctx: Ctx, words: string[], rest: string[]): Promise<nu
     );
   }
   const cmd = found.cmd;
+  setCurrentCommand(cmd);
   if (ctx.g.help && (ctx.g.json || ctx.g.output === "json")) return print(ctx, JSON.stringify(commandSpec(cmd, ctx.env), null, 2));
   if (ctx.g.help) {
     const tool = cmd.flow === "buy" ? findTool("stacklens_quote_technographics", ctx.env)! : (cmd.docs ? SNAPSHOT.docs_tools.find((t) => t.name === cmd.tool) : findTool(cmd.tool, ctx.env))!;

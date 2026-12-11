@@ -491,12 +491,32 @@ export function commandForTool(tool: string): string | undefined {
   return c ? `stacklens ${c.path.join(" ")}` : undefined;
 }
 
-/** Server messages are written for agents and name MCP tools; a person at a terminal gets the command instead. */
+/** The command this process runs: a message naming its tool means THIS command, not the tool's first one. */
+let current: { tool: string; path: string[] } | undefined;
+export function setCurrentCommand(c: { tool: string; path: string[]; docs?: boolean } | undefined): void {
+  current = c && !c.docs ? { tool: c.tool, path: c.path } : undefined;
+}
+
+/**
+ * Server messages are written for agents and name MCP tools; a person at a terminal gets the command instead.
+ * `stacklens_manage_team` in an error of `team members` is `stacklens team members`, not the tool's first command
+ * (Mac QA 0.1.8: all three team commands said `team list`), and "stacklens_x `action: resolve`" names the command of
+ * that action (it said `lists create action resolve`).
+ */
 export function humanizeToolNames(text: string): string {
   return text
-    .replace(/`?\b(stacklens_[a-z_]+)\b`?/g, (m, tool: string) => {
-      const cmd = commandForTool(tool);
-      return cmd ? `\`${cmd}\`` : m;
+    .replace(/`?\b(stacklens_[a-z_]+)\b`?(?:(?: with| and)? `?action:? ?`?([a-z_]+)`?)?/g, (m, tool: string, action?: string) => {
+      if (action) {
+        const byAction = COMMANDS.find((x) => x.tool === tool && !x.docs && x.fixed?.action === action);
+        if (byAction) return `\`stacklens ${byAction.path.join(" ")}\``;
+        // No command of its own: the tool's general command with the action as a flag (`lists manage --action resolve`),
+        // never the tool's first command (Mac QA 0.1.8: "pick one with `stacklens lists create` action resolve").
+        const general = COMMANDS.find((x) => x.tool === tool && !x.docs && x.fixed?.action === undefined);
+        if (general) return `\`stacklens ${general.path.join(" ")} --action ${action}\``;
+      }
+      const cmd = current?.tool === tool ? `stacklens ${current.path.join(" ")}` : commandForTool(tool);
+      if (!cmd) return m;
+      return action ? `\`${cmd}\`` + m.slice(m.indexOf(tool) + tool.length).replace(/^`/, "") : `\`${cmd}\``;
     })
     .replace(new RegExp(`\`?\\b(${DOCS_TOOLS.join("|")})\\b\`?`, "g"), (m, tool: string) => {
       // The docs door names its own tools ("Call list_pages…"): the CLI has a command for each (QA 0.1.4).

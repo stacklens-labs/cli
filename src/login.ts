@@ -19,6 +19,7 @@ import {
 } from "./config.js";
 import type { Ctx } from "./context.js";
 import { printsJson } from "./context.js";
+import { renderRecord } from "./output.js";
 import { CliError, EXIT, refusedKey, usageError } from "./errors.js";
 import { callTool } from "./mcp.js";
 import { besideText, pingEnabled, render, spinner } from "./ping.js";
@@ -387,7 +388,20 @@ async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Pr
   const s = browserOk ? { update() {}, stop(f?: string) { if (f) ctx.err(f); } } : spinner(t, "Waiting for you to approve in the browser…");
   let grant: DeviceGrant;
   try {
-    grant = await pollForGrant(a.apiUrl, code, { fetchImpl: ctx.fetchImpl, command: mode, onPoll: (st, i) => ctx.debug(`${st} → next poll in ${i}s`) });
+    let told = false;
+    grant = await pollForGrant(a.apiUrl, code, {
+      fetchImpl: ctx.fetchImpl,
+      command: mode,
+      human: !ctx.machine,
+      onPoll: (st, i) => {
+        ctx.debug(`${st} → next poll in ${i}s`);
+        // Said once: the wait is the server's, not a hang. Approving in the browser meanwhile still works.
+        if (st === "rate_limited" && !told && !ctx.machine) {
+          told = true;
+          ctx.err(c.dim(t, `The server asks to slow down. Checking again in ${i} s; approving in the browser still works.`));
+        }
+      },
+    });
   } finally {
     process.off("SIGINT", interrupted);
     process.stdin.off("error", stdinFailed);
@@ -434,10 +448,12 @@ export async function logout(ctx: Ctx, rest: string[]): Promise<number> {
     next_step: ended || !saved ? null : `${why[revoke.outcome] ?? ""} To revoke it, open ${revokeUrl(a.apiUrl)}${named}.`.trim(),
     env_key_still_set: Boolean(ctx.env.STACKLENS_API_KEY),
   };
-  if (ctx.machine) {
+  if (printsJson(ctx)) {
     printJson(ctx, r);
     return EXIT.ok;
   }
+  // `-o table` named in a pipe: the record as a table on stdout (Mac QA 0.1.8: it printed JSON).
+  if (ctx.g.output === "table") ctx.out(renderRecord(r as Record<string, unknown>, ctx.term));
   if (!had) ctx.err(`No saved login in profile ${a.profile}.`);
   else if (ended) ctx.err(`Signed out. The key is revoked and removed from this machine (profile ${a.profile}).`);
   else ctx.err(`Removed the key from this machine (profile ${a.profile}).`);

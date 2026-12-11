@@ -45,9 +45,24 @@ export function flagText(description: string | undefined, flags: Record<string, 
 export function helpText(text: string, flags: Record<string, string> = {}): string {
   let out = humanizeToolNames(text).replace(/\*\*([^*]+)\*\*/g, "$1");
   for (const [prop, flag] of Object.entries(flags)) {
-    // A one-word name ("name", "uses") is an ordinary word too: only its `code` spelling is the argument.
-    const re = prop.includes("_") ? new RegExp(`\`?\\b${prop}\\b\`?`, "g") : new RegExp(`\`${prop}\``, "g");
-    out = out.replace(re, `\`--${flag}\``);
+    if (!prop.includes("_")) {
+      // A one-word name is an ordinary word too: only its `code` spelling is the argument, and not when it sits in a
+      // list of the data's own field names (Mac QA 0.1.8: "`slug`, `linkedin`, `website`, `--name`").
+      out = out.replace(new RegExp(`\`${prop}\``, "g"), (m, at: number, whole: string) => {
+        const before = /`([a-z_]+)`(?:\s*\([^)]*\))?,\s*$/.exec(whole.slice(Math.max(0, at - 60), at))?.[1];
+        const after = /^,\s*`([a-z_]+)`/.exec(whole.slice(at + m.length))?.[1];
+        const fieldList = [before, after].some((w) => w !== undefined && !(w in flags));
+        return fieldList ? m : `\`--${flag}\``;
+      });
+      continue;
+    }
+    // A name with `_` is spelled differently as a flag (`employees_min` → `--employees-min`). Not inside a JSON key
+    // (`"company_list_id": null`), and not where the text means the value a response carries ("`row_id` values
+    // from …", "the row's `matched_by`").
+    const re = new RegExp(`(?<!["\\w-])(\`?)\\b${prop}\\b(\`?)(?!\`?["\\w])(?!\`? values? from)`, "g");
+    out = out.replace(re, (m, _a: string, _b: string, at: number, whole: string) =>
+      /(?:'s|’s) $/.test(whole.slice(Math.max(0, at - 3), at)) ? m : `\`--${flag}\``,
+    );
   }
   return out;
 }
@@ -121,6 +136,16 @@ export function wrap(text: string, width: number, indent = "  "): string {
   return lines.join("\n");
 }
 
+/**
+ * Whether a flag belongs to an action. Descriptions of many-action tools open with the actions they serve
+ * ("For `revise`, alongside `--rule`.", "For `create`, `add`, `replace`: …"); a flag that names none serves all.
+ */
+export function appliesTo(description: string | undefined, action: string): boolean {
+  const m = /^\s*For ((?:`[a-z_]+`(?:\s*(?:,|\/|and|or)\s*)?)+)/.exec(description ?? "");
+  if (!m) return true;
+  return [...m[1]!.matchAll(/`([a-z_]+)`/g)].some((x) => x[1] === action);
+}
+
 export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, tool: ToolDef): string {
   const { props } = commandFlags(cmd, env);
   const flagNames = Object.fromEntries(props.map((p) => [p.prop, p.flag]));
@@ -129,8 +154,10 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
   const posProps = new Set((cmd.positionals ?? []).map((p) => p.prop));
   const usage = `stacklens ${cmd.path.join(" ")}${(cmd.positionals ?? []).map((p) => (p.optional ? ` [${p.name}${p.variadic ? "…" : ""}]` : ` <${p.name}${p.variadic ? "…" : ""}>`)).join("")} [flags]`;
   const risk = riskOf(cmd.tool, { ...(cmd.fixed ?? {}) }, tool.annotations, tool._meta);
+  const action = typeof cmd.fixed?.action === "string" ? cmd.fixed.action : undefined;
   const flagRows: Array<[string, string]> = props
     .filter((p) => !posProps.has(p.prop) || (cmd.positionals ?? []).find((x) => x.prop === p.prop)?.optional)
+    .filter((p) => !action || appliesTo(p.schema.description, action))
     .map((p) => {
       const label = p.spec.kind === "bool" ? `--${p.flag} / --no-${p.flag}` : `--${p.flag} ${typeLabel(p.schema)}`;
       return [label + (req.has(p.prop) && !posProps.has(p.prop) ? " *" : ""), flagText(p.schema.description, flagNames)];
@@ -152,9 +179,10 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
     `  ${usage}`,
     ...(allAliases.length ? [`  ${c.dim(t, `alias: ${allAliases.join(", ")}`)}`] : []),
     "",
-    // Tool names in a description are agent words: the help names the CLI command instead (QA 0.1.5).
-    wrap(helpText(firstParagraph(tool.description), flagNames), Math.min(t.columns, 100)),
-    "",
+    // Tool names in a description are agent words: the help names the CLI command instead (QA 0.1.5). A command
+    // that is ONE action of a many-action tool (`detectors pause`) does not print the tool's text about every other
+    // action (Mac QA 0.1.8): its summary says what it does.
+    ...(action ? [] : [wrap(helpText(firstParagraph(tool.description), flagNames), Math.min(t.columns, 100)), ""]),
     `  ${c.dim(t, `Cost: ${RISK_LABEL[risk]} · MCP tool: ${cmd.tool}`)}`,
     ...(flagRows.length ? ["", c.bold(t, "Flags") + c.dim(t, "  (* required)"), table(flagRows, t)] : []),
     ...(examples.length > 1 ? ["", c.bold(t, "More examples"), ...examples.slice(1).map((e) => `  ${e}`)] : []),
