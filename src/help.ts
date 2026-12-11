@@ -30,6 +30,27 @@ function table(rows: Array<[string, string]>, t: Term, indent = "  "): string {
 }
 
 /**
+ * A shell command as help shows it: one line when it fits, otherwise broken between words with ` \\` so it still
+ * pastes and runs (Mac QA 0.1.10: examples of 100 characters on an 80-column terminal). Quoted words stay whole.
+ */
+export function shellLines(command: string, width: number, indent = "  "): string {
+  if (indent.length + command.length <= width) return indent + command;
+  const words = command.match(/(?:'[^']*'|"[^"]*"|\S)+/g) ?? [command];
+  const lines: string[] = [];
+  let cur = "";
+  let pad = indent;
+  for (const w of words) {
+    if (cur && pad.length + cur.length + 1 + w.length + 2 > width) {
+      lines.push(`${pad}${cur} \\`);
+      pad = indent + "    ";
+      cur = w;
+    } else cur = cur ? `${cur} ${w}` : w;
+  }
+  lines.push(pad + cur);
+  return lines.join("\n");
+}
+
+/**
  * A schema description as help text: agent tool names become CLI commands, and a long one ends at a sentence,
  * never mid-word (QA 0.1.6: "spelled as stacklens_company_filter_values …", "--select or -o js…").
  */
@@ -98,10 +119,11 @@ export function rootHelp(t: Term): string {
     "",
     c.bold(t, "More examples"),
     "  stacklens init                       # sign in and connect your AI agents",
-    "  stacklens products companies software hubspot-crm --country DE --all -o csv > hubspot-de.csv",
+    shellLines("stacklens products companies software hubspot-crm --country DE --all -o csv > hubspot-de.csv", t.columns),
     "  stacklens companies unlock stripe notion-so --max-credits 5",
     "",
-    `Run ${c.cyan(t, "stacklens <command> --help")} for details (add --json for machines; ${c.cyan(t, "stacklens commands --json")} for everything).`,
+    `Run ${c.cyan(t, "stacklens <command> --help")} for details.`,
+    `Add --json for machines; ${c.cyan(t, "stacklens commands --json")} lists everything.`,
     "Docs: https://docs.stacklens.ai",
   ].join("\n");
 }
@@ -117,7 +139,7 @@ export function groupHelp(prefix: string[], t: Term): string {
     `${c.bold(t, `stacklens ${prefix.join(" ")}`)} — ${GROUP_SUMMARY[prefix[0]!] ?? own?.summary ?? ""}`,
     "",
     c.bold(t, "Example"),
-    `  ${subs[0] ? exampleFor(subs[0]) : `stacklens ${prefix.join(" ")}`}`,
+    shellLines(subs[0] ? exampleFor(subs[0]) : `stacklens ${prefix.join(" ")}`, t.columns),
     "",
     c.bold(t, "Commands"),
     table(rows, t),
@@ -180,8 +202,14 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
     .filter((p) => !posProps.has(p.prop) || (cmd.positionals ?? []).find((x) => x.prop === p.prop)?.optional)
     .filter((p) => !action || appliesTo(p.schema.description, action))
     .map((p) => {
-      const label = p.spec.kind === "bool" ? `--${p.flag} / --no-${p.flag}` : `--${p.flag} ${typeLabel(p.schema)}`;
-      const text = action ? withoutActionPrefix(p.schema.description) : p.schema.description;
+      let label = p.spec.kind === "bool" ? `--${p.flag} / --no-${p.flag}` : `--${p.flag} ${typeLabel(p.schema)}`;
+      let text = action ? withoutActionPrefix(p.schema.description) : p.schema.description;
+      // A long list of values goes into the text, where it wraps, instead of a label wider than the terminal.
+      const values = p.schema.enum ?? p.schema.items?.enum;
+      if (values && label.length + 4 > t.columns) {
+        label = `--${p.flag} <${p.schema.type === "array" ? "values" : "value"}>`;
+        text = `One of: ${values.join(", ")}. ${text ?? ""}`.trim();
+      }
       return [label + (req.has(p.prop) && !posProps.has(p.prop) ? " *" : ""), flagText(text, flagNames)];
     });
   if (cmd.flow === "buy") {
@@ -195,10 +223,10 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
   const firstFlag = action && !flagRows.some(([l]) => l.endsWith(" *")) ? flagRows.find(([l]) => !l.includes(" / "))?.[0] : undefined;
   const examples = cmd.examples?.length ? cmd.examples : [exampleFor(cmd) + (firstFlag ? ` ${firstFlag}` : "")];
   return [
-    `${c.bold(t, cmd.summary)}`,
+    c.bold(t, wrap(cmd.summary, t.columns, "")),
     "",
     c.bold(t, "Example"),
-    `  ${examples[0]}`,
+    shellLines(examples[0]!, t.columns),
     "",
     c.bold(t, "Usage"),
     `  ${usage}`,
@@ -210,7 +238,7 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
     ...(action ? [] : [wrap(helpText(firstParagraph(tool.description), flagNames), Math.min(t.columns, 100)), ""]),
     `  ${c.dim(t, `Cost: ${RISK_LABEL[risk]} · MCP tool: ${cmd.tool}`)}`,
     ...(flagRows.length ? ["", c.bold(t, "Flags") + c.dim(t, "  (* required)"), table(flagRows, t)] : []),
-    ...(examples.length > 1 ? ["", c.bold(t, "More examples"), ...examples.slice(1).map((e) => `  ${e}`)] : []),
+    ...(examples.length > 1 ? ["", c.bold(t, "More examples"), ...examples.slice(1).map((e) => shellLines(e, t.columns))] : []),
     "",
     // Wrapped like the rest: one 122-character line ran past an 80-column terminal (Mac QA 0.1.9).
     c.dim(t, wrap("Global flags: --json, -o, --select, --out, --input, --all, --limit, --yes, --max-credits, --dry-run (see stacklens --help)", Math.min(t.columns, 100), "")),
@@ -243,17 +271,17 @@ export function builtinHelp(b: BuiltinSpec, t: Term): string {
     f.description,
   ]);
   return [
-    c.bold(t, b.summary),
+    c.bold(t, wrap(b.summary, t.columns, "")),
     "",
     c.bold(t, "Example"),
-    `  ${b.examples[0]}`,
+    shellLines(b.examples[0]!, t.columns),
     "",
     c.bold(t, "Usage"),
     `  ${usage}`,
-    ...(b.positionals?.length ? ["", ...b.positionals.map((p) => `  <${p.name}>  ${p.description}`)] : []),
+    ...(b.positionals?.length ? ["", table(b.positionals.map((p) => [`<${p.name}>`, p.description]), t)] : []),
     ...(rows.length ? ["", c.bold(t, "Flags"), table(rows, t)] : []),
-    ...(b.examples.length > 1 ? ["", c.bold(t, "More examples"), ...b.examples.slice(1).map((e) => `  ${e}`)] : []),
+    ...(b.examples.length > 1 ? ["", c.bold(t, "More examples"), ...b.examples.slice(1).map((e) => shellLines(e, t.columns))] : []),
     "",
-    c.dim(t, `Output with --json: ${b.output}`),
+    c.dim(t, wrap(`Output with --json: ${b.output}`, t.columns, "")),
   ].join("\n");
 }

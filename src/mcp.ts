@@ -109,6 +109,10 @@ export async function rpc(o: RpcOptions, method: string, params?: unknown): Prom
   // A non-2xx without a JSON-RPC error (a proxy page, `{}` from something that is not our server) is the status
   // itself; passing it on as a result ended in an empty "Error:" (QA 10.12).
   const rpcError = json && json.error && typeof json.error === "object" && typeof json.error.message === "string" ? json.error : null;
+  // A 404 means the address is not a Stacklens API (Mac QA 0.1.10: "Server answered 404." said nothing to do).
+  if (res.status === 404 && !rpcError) {
+    throw new CliError(`${new URL(o.url).origin} does not answer like the Stacklens API (404).`, EXIT.server, "Check STACKLENS_API_URL if you set it, or run `stacklens doctor`.");
+  }
   if (!res.ok && !rpcError) throw new CliError(`Server answered ${res.status}.`, EXIT.server, "Retry later, or run `stacklens doctor`.");
   if (!json) throw new CliError("Server sent something that is not JSON.", EXIT.server);
   if (json.error && !rpcError) throw new CliError(`Server answered ${res.status} with an error the CLI cannot read.`, EXIT.server, "Retry later, or run `stacklens doctor`.");

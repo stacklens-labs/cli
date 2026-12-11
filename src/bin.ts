@@ -10,7 +10,14 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => {
 // `stacklens … < /dev/tty` on a Mac: run again on the terminal's own device (Mac QA 0.1.9, see prompt.ts).
 const rerun = rerunOnOwnTerminal({ force: process.env.STACKLENS_TTY_REOPEN === "1" });
 if (rerun !== null) process.exitCode = rerun;
-else main(process.argv.slice(2)).then(
+else {
+  // Ctrl+C before any prompt has set its own handler (Mac QA 0.1.10: typed as the sign-in code appeared, the process
+  // ended by the signal and expect read exit 0): one exit for it everywhere, 130, on its own line.
+  process.on("SIGINT", () => {
+    process.stderr.write("\n");
+    process.exit(130);
+  });
+  main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;
   },
@@ -19,3 +26,4 @@ else main(process.argv.slice(2)).then(
     process.exitCode = 1;
   },
 );
+}

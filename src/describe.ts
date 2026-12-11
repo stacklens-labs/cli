@@ -21,7 +21,7 @@ export const GLOBAL_FLAG_DOCS: Array<{ name: string; type: string; description: 
   { name: "input", type: "string", description: "Tool arguments as a JSON object: inline, @file or - (stdin). Flags win." },
   { name: "all", type: "boolean", description: "Fetch every page, up to --max-rows" },
   { name: "max-rows", type: "number", description: "Stop --all after this many rows (default 1000)" },
-  { name: "limit", type: "number", description: "Rows per page" },
+  { name: "limit", type: "number", description: "Rows per page, for commands that return pages" },
   { name: "yes", short: "y", type: "boolean", description: "Consent to spending or an irreversible action" },
   { name: "max-credits", type: "number", description: "Consent to spend up to N credits; anything costing more is refused (exit 8)" },
   { name: "dry-run", type: "boolean", description: "Show the call without making it (no login needed), or the server's own free preview" },

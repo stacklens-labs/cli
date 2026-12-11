@@ -188,7 +188,7 @@ describe("0.1.3 QA round (TASK-4062)", () => {
     const f = (async () => new Response(JSON.stringify({ error: "not_in_stub" }), { status: 404, headers: { "content-type": "application/json" } })) as typeof fetch;
     const r = await run(["search", "hubspot", "--json"], { env, fetchImpl: f });
     const j = JSON.parse(r.out);
-    expect(j.error.message).toBe("Server answered 404.");
+    expect(j.error.message).toContain("does not answer like the Stacklens API (404)"); // 0.1.11: the address, not "Server answered 404."
   });
   it("JSON errors name commands too: an agent of the CLI runs commands, not MCP tools", async () => {
     const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });

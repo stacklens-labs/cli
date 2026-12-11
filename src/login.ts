@@ -459,9 +459,12 @@ export async function logout(ctx: Ctx, rest: string[]): Promise<number> {
     next_step: ended || !saved ? null : `${why[revoke.outcome] ?? ""} To revoke it, open ${revokeUrl(a.apiUrl)}${named}.`.trim(),
     env_key_still_set: Boolean(ctx.env.STACKLENS_API_KEY),
   };
+  // The key may still work when the server did not answer: a script must not read that as a clean sign-out
+  // (Mac QA 0.1.10: "revoke: unreachable", exit 0). The machine copy is gone either way.
+  const code = revoke.outcome === "unreachable" ? EXIT.network : EXIT.ok;
   if (printsJson(ctx)) {
     printJson(ctx, r);
-    return EXIT.ok;
+    return code;
   }
   // `-o table` named in a pipe: the record as a table on stdout (Mac QA 0.1.8: it printed JSON).
   if (ctx.g.output === "table") ctx.out(renderRecord(r as Record<string, unknown>, ctx.term));
@@ -470,7 +473,7 @@ export async function logout(ctx: Ctx, rest: string[]): Promise<number> {
   else ctx.err(`Removed the key from this machine (profile ${a.profile}).`);
   if (r.next_step) ctx.err(c.dim(ctx.term, r.next_step));
   if (r.env_key_still_set) ctx.err(c.yellow(ctx.term, "STACKLENS_API_KEY is still set in your environment."));
-  return EXIT.ok;
+  return code;
 }
 
 export async function whoami(ctx: Ctx): Promise<number> {

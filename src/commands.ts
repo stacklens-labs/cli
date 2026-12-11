@@ -312,7 +312,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     path: ["lists", "manage"], tool: "stacklens_manage_company_lists",
-    summary: "Any list action: add, remove, resolve, confirm, rename, archive, delete … (see --help)",
+    summary: "Any list action: add, remove, resolve, rename, archive, delete (see --help)",
     positionals: [{ name: "action", prop: "action" }, { name: "list_id", prop: "list_id", optional: true }],
     examples: ["stacklens lists manage add <list_id> --rows @more.json", "stacklens lists manage delete_preview <list_id>"],
   },

@@ -155,7 +155,7 @@ for n in range(4):
         os.remove(MARK)
     home = tempfile.mkdtemp(dir=WORK)
     screen, code, secs = run(f"exec {BIN} login", home, [("ABCD-EFGH", b"\x03", 0)], timeout=6)
-    report(f"ctrl-c-at-code-{n + 1}", code in (130, -2),  # -2: ended by the signal itself, the shell shows 130
+    report(f"ctrl-c-at-code-{n + 1}", code == 130,  # not the bare signal: expect read that as exit 0 (Mac QA 0.1.10)
            f"{screen}\n[exit={code} after {secs:.1f}s]")
 
 # 3. doctor against a server that is not Stacklens: not exit 0.

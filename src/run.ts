@@ -99,6 +99,14 @@ export function buildPlan(cmd: CommandDef, parsed: Parsed, props: PropFlag[], ct
     if (i >= words.length) break;
     const take = p.variadic ? words.slice(i) : [words[i]!];
     i += take.length;
+    // Given as a flag, a leading word slot steps aside for the next one: `lists manage --action remove <list_id>`
+    // read the list id as the action (Mac QA 0.1.10).
+    if (args[p.prop] !== undefined && p.transform !== "args.table_id" && parsed.flags[props.find((x) => x.prop === p.prop)?.flag ?? ""] !== undefined) {
+      if (pos.slice(pos.indexOf(p) + 1).some((x) => args[x.prop] === undefined)) {
+        i -= take.length;
+        continue;
+      }
+    }
     const pf = props.find((x) => x.prop === p.prop);
     let value = positionalValue(p, take);
     if (!p.transform && pf) value = convertProp(p.variadic ? take : take[0]!, pf);
@@ -118,7 +126,7 @@ export function buildPlan(cmd: CommandDef, parsed: Parsed, props: PropFlag[], ct
   Object.assign(args, cmd.fixed ?? {});
   if (ctx.g.limit !== undefined) {
     const sizeProp = schema.properties?.page_size ? "page_size" : schema.properties?.limit ? "limit" : undefined;
-    if (!sizeProp) throw usageError("This command has no page size; drop --limit.");
+    if (!sizeProp) throw usageError("This command returns all its rows at once, so --limit does not apply here. Drop it.");
     args[sizeProp] = ctx.g.limit;
   }
   const extra: Plan["extra"] = {};
@@ -135,8 +143,15 @@ export function buildPlan(cmd: CommandDef, parsed: Parsed, props: PropFlag[], ct
     ctx.err(`Warning: "${u}" is not a country name Stacklens knows. Country names: stacklens companies filter-values country`);
   }
   unknownCountries.clear();
-  const shown = ["stacklens", ...cmd.path, ...words.slice(0, pos.filter((p) => !p.variadic).length)];
-  if (args.action !== undefined && cmd.fixed?.action === undefined) shown.push("--action", String(args.action));
+  // The question repeats what was typed, flags included: "remove <id>" alone did not say WHICH rows (Mac QA 0.1.10).
+  const shown = ["stacklens", ...cmd.path, ...words.map(shellWord)];
+  for (const pf of props) {
+    const v = parsed.flags[pf.flag];
+    if (v === undefined) continue;
+    if (v === true) shown.push(`--${pf.flag}`);
+    else if (v === false) shown.push(`--no-${pf.flag}`);
+    else for (const one of Array.isArray(v) ? v : [v]) shown.push(`--${pf.flag}`, shellWord(String(one)));
+  }
   const command = raw ? undefined : shown.join(" ");
   return { tool, args, docs: Boolean(cmd.docs), flow: cmd.flow, extra, command };
 }
@@ -190,6 +205,11 @@ function summaryLine(plan: Plan): string {
   return `${target}${id ? ` (${id})` : ""}`;
 }
 
+/** A word as a shell would need it typed again. */
+function shellWord(w: string): string {
+  return /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
+}
+
 /**
  * Why a `confirm` call asks, said per action (Mac QA 0.1.8: one sentence, "it cannot be undone, or it reaches people
  * or systems outside Stacklens", was asked before an archive that `unarchive` undoes). No reason is invented: an
@@ -199,11 +219,15 @@ export function confirmReason(tool: string, args: Record<string, unknown>): stri
   const act = String(args.action ?? "");
   if (act === "archive" || act === "archive_many") {
     const undo = COMMANDS.find((x) => x.tool === tool && !x.docs && x.fixed?.action === "unarchive");
-    return undo ? `You can undo it with \`stacklens ${undo.path.join(" ")}\`.` : "";
+    if (undo) return `You can undo it with \`stacklens ${undo.path.join(" ")}\`.`;
+    // A tool reached through one generic command (`lists manage <action>`) is undone through it too (Mac QA 0.1.10).
+    const generic = COMMANDS.find((x) => x.tool === tool && !x.docs && x.positionals?.[0]?.prop === "action");
+    return generic ? `You can undo it with \`stacklens ${generic.path.join(" ")} unarchive\`.` : "";
   }
   if (tool === "stacklens_manage_webhooks") {
     if (act === "test") return "It sends a test event to the webhook's URL.";
-    if (act === "delete") return "It cannot be undone.";
+    // The server archives a deleted webhook; nothing turns it back on (Mac QA 0.1.10: "cannot be undone", then "archived").
+    if (act === "delete") return "Stacklens stops sending it events, and it cannot be turned back on.";
     return `Stacklens will send your events to ${typeof args.url === "string" ? args.url : "the webhook's URL"}.`;
   }
   if (tool === "stacklens_manage_team") {
@@ -211,7 +235,8 @@ export function confirmReason(tool: string, args: Record<string, unknown>): stri
     if (act === "set_role" || act === "remove_member") return "It changes what that person can do on your team.";
   }
   if (["delete", "delete_many", "forget_aliases", "replace"].includes(act)) return "It cannot be undone.";
-  if (["remove", "remove_companies"].includes(act)) return "They are removed for everyone on your team.";
+  if (act === "remove" && tool === "stacklens_manage_company_lists") return "The rows are removed from the list for everyone on your team.";
+  if (["remove", "remove_companies"].includes(act)) return "The companies are removed for everyone on your team.";
   if (["decline_all", "reject_rows"].includes(act)) return "It applies to every selected row.";
   return "";
 }
@@ -433,6 +458,11 @@ export async function execute(ctx: Ctx, plan: Plan): Promise<number | void> {
   }
   if (plan.flow === "export" && plan.extra.save !== undefined) await save(ctx, payload, String(plan.extra.save));
   emit(ctx, shape(payload));
+  // A webhook's signing secret comes back this once (Mac QA 0.1.10: printed with no word that it will not again).
+  const created = (payload.data ?? payload) as Record<string, unknown>;
+  if (!ctx.machine && name === "stacklens_manage_webhooks" && args.action === "create" && typeof created?.secret === "string") {
+    ctx.err(c.yellow(ctx.term, "Save the secret now: Stacklens shows it only this once. Keep it out of shared screens and logs."));
+  }
 }
 
 async function paginate(ctx: Ctx, tool: ToolDef, name: string, args: Record<string, unknown>, call: Caller): Promise<Shaped> {

@@ -55,7 +55,7 @@ describe("0.1.8 Mac QA round (TASK-4084)", () => {
     const tableArchive = COMMANDS.find((c) => c.path.join(" ") === "tables archive")!;
     expect(confirmReason(tableArchive.tool, { action: "archive" })).toBe("You can undo it with `stacklens tables unarchive`.");
     expect(confirmReason("stacklens_manage_webhooks", { action: "test" })).toContain("test event");
-    expect(confirmReason("stacklens_manage_webhooks", { action: "delete" })).toBe("It cannot be undone.");
+    expect(confirmReason("stacklens_manage_webhooks", { action: "delete" })).toContain("cannot be turned back on");
     expect(confirmReason("stacklens_manage_team", { action: "invite" })).toContain("emails");
     expect(confirmReason("stacklens_newer_tool", { action: "frobnicate" })).toBe("");
     const questions: string[] = [];
