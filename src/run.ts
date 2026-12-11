@@ -250,12 +250,15 @@ async function missingScope(ctx: Ctx, plan: Plan, call: Caller): Promise<string 
 
 async function guard(ctx: Ctx, plan: Plan, risk: Risk, call: Caller): Promise<Guarded> {
   if (risk === "read" || risk === "write") return { args: plan.args };
-  if (risk === "spend" || risk === "standing") {
+  // Every question waits for a key that can do the work: a read-only key was asked "Continue?" before
+  // `tables archive` and refused only after "yes" (Mac QA 0.1.9), as unlock was before TASK-4067.
+  {
     const need = await missingScope(ctx, plan, call);
     if (need) {
-      const what = plan.flow === "buy" ? "buy technographics" : humanizeToolNames(`run ${plan.tool.name}`);
+      const spends = risk === "spend" || risk === "standing";
+      const what = plan.flow === "buy" ? "buy technographics" : plan.command ? `run \`${plan.command}\`` : humanizeToolNames(`run ${plan.tool.name}`);
       throw new CliError(
-        `This API key does not carry the "${need}" permission, so it cannot ${what}. Nothing was priced or charged.`,
+        `This API key does not carry the "${need}" permission, so it cannot ${what}. ${spends ? "Nothing was priced or charged." : "Nothing was changed."}`,
         EXIT.refused,
         scopeHint(need),
         "scope_not_granted",

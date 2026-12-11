@@ -49,20 +49,29 @@ export function helpText(text: string, flags: Record<string, string> = {}): stri
       // A one-word name is an ordinary word too: only its `code` spelling is the argument, and not when it sits in a
       // list of the data's own field names (Mac QA 0.1.8: "`slug`, `linkedin`, `website`, `--name`").
       out = out.replace(new RegExp(`\`${prop}\``, "g"), (m, at: number, whole: string) => {
-        const before = /`([a-z_]+)`(?:\s*\([^)]*\))?,\s*$/.exec(whole.slice(Math.max(0, at - 60), at))?.[1];
-        const after = /^,\s*`([a-z_]+)`/.exec(whole.slice(at + m.length))?.[1];
+        const head = whole.slice(Math.max(0, at - 80), at);
+        const tail = whole.slice(at + m.length);
+        const before = /`([a-z_]+)`(?:\s*\([^)]*\))?(?:,| and| or)\s*$/.exec(head)?.[1];
+        const after = /^(?:,| and| or)\s*`([a-z_]+)`/.exec(tail)?.[1];
         const fieldList = [before, after].some((w) => w !== undefined && !(w in flags));
-        return fieldList ? m : `\`--${flag}\``;
+        // A field of the data, not the argument (Mac QA 0.1.9): "each row's `status`", "narrow a `name` match".
+        const field = /(?:'s|’s) $/.test(head) || /^ match/.test(tail);
+        return fieldList || field ? m : `\`--${flag}\``;
       });
       continue;
     }
     // A name with `_` is spelled differently as a flag (`employees_min` → `--employees-min`). Not inside a JSON key
     // (`"company_list_id": null`), and not where the text means the value a response carries ("`row_id` values
     // from …", "the row's `matched_by`").
-    const re = new RegExp(`(?<!["\\w-])(\`?)\\b${prop}\\b(\`?)(?!\`?["\\w])(?!\`? values? from)`, "g");
-    out = out.replace(re, (m, _a: string, _b: string, at: number, whole: string) =>
-      /(?:'s|’s) $/.test(whole.slice(Math.max(0, at - 3), at)) ? m : `\`--${flag}\``,
-    );
+    // Nor a `key: value` pair ("`needs_check: true`"), nor the last of a list of the data's fields ("`key` (…),
+    // `fields` (…) and `needs_check`, the app's 'Check match'", Mac QA 0.1.9).
+    const re = new RegExp(`(?<!["\\w-])(\`?)\\b${prop}\\b(\`?)(?!\`?["\\w:])(?!\`? values? from)(?!\`? with \`(?:asc|desc)\`)`, "g");
+    out = out.replace(re, (m, _a: string, _b: string, at: number, whole: string) => {
+      const head = whole.slice(Math.max(0, at - 80), at);
+      if (/(?:'s|’s) $/.test(head)) return m;
+      const before = /`([a-z_]+)`(?:\s*\([^)]*\))?(?:,| and| or)\s*$/.exec(head)?.[1];
+      return before !== undefined && !(before in flags) ? m : `\`--${flag}\``;
+    });
   }
   return out;
 }
@@ -146,6 +155,18 @@ export function appliesTo(description: string | undefined, action: string): bool
   return [...m[1]!.matchAll(/`([a-z_]+)`/g)].some((x) => x[1] === action);
 }
 
+/**
+ * The flag text of a one-action command without the "For `set_cap`." that says which action it serves: the command
+ * already is that action, and the name is the tool's word, not the CLI's (Mac QA 0.1.9).
+ */
+export function withoutActionPrefix(description: string | undefined): string | undefined {
+  if (!description) return description;
+  const m = /^\s*For (?:`[a-z_]+`(?:\s*(?:,|\/|and|or)\s*)?)+(?:,\s*(alongside [^.:]*))?[.:,]\s*/.exec(description);
+  if (!m) return description;
+  const rest = (m[1] ? `${m[1]}: ` : "") + description.slice(m[0].length);
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, tool: ToolDef): string {
   const { props } = commandFlags(cmd, env);
   const flagNames = Object.fromEntries(props.map((p) => [p.prop, p.flag]));
@@ -160,7 +181,8 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
     .filter((p) => !action || appliesTo(p.schema.description, action))
     .map((p) => {
       const label = p.spec.kind === "bool" ? `--${p.flag} / --no-${p.flag}` : `--${p.flag} ${typeLabel(p.schema)}`;
-      return [label + (req.has(p.prop) && !posProps.has(p.prop) ? " *" : ""), flagText(p.schema.description, flagNames)];
+      const text = action ? withoutActionPrefix(p.schema.description) : p.schema.description;
+      return [label + (req.has(p.prop) && !posProps.has(p.prop) ? " *" : ""), flagText(text, flagNames)];
     });
   if (cmd.flow === "buy") {
     flagRows.push(["--quote-token <token>", "Buy a quote you already have (skips the quote step; needs --yes)"]);
@@ -168,7 +190,10 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
   }
   if (cmd.flow === "export") flagRows.push(["--save [path]", "Download the file (default: its own name; use --save . )"]);
   const allAliases = allPaths(cmd).slice(1).map((p) => `stacklens ${p.join(" ")}`);
-  const examples = cmd.examples?.length ? cmd.examples : [exampleFor(cmd)];
+  // A one-action command whose flags are all optional still shows one in its example: `detectors set-cap <id>`
+  // alone does nothing (Mac QA 0.1.9).
+  const firstFlag = action && !flagRows.some(([l]) => l.endsWith(" *")) ? flagRows.find(([l]) => !l.includes(" / "))?.[0] : undefined;
+  const examples = cmd.examples?.length ? cmd.examples : [exampleFor(cmd) + (firstFlag ? ` ${firstFlag}` : "")];
   return [
     `${c.bold(t, cmd.summary)}`,
     "",
@@ -187,7 +212,8 @@ export function commandHelp(cmd: CommandDef, t: Term, env: NodeJS.ProcessEnv, to
     ...(flagRows.length ? ["", c.bold(t, "Flags") + c.dim(t, "  (* required)"), table(flagRows, t)] : []),
     ...(examples.length > 1 ? ["", c.bold(t, "More examples"), ...examples.slice(1).map((e) => `  ${e}`)] : []),
     "",
-    c.dim(t, "Global flags: --json, -o, --select, --out, --input, --all, --limit, --yes, --max-credits, --dry-run (see stacklens --help)"),
+    // Wrapped like the rest: one 122-character line ran past an 80-column terminal (Mac QA 0.1.9).
+    c.dim(t, wrap("Global flags: --json, -o, --select, --out, --input, --all, --limit, --yes, --max-credits, --dry-run (see stacklens --help)", Math.min(t.columns, 100), "")),
   ].join("\n");
 }
 

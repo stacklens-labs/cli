@@ -12,7 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { interrupted, markStdinBroken } from "./prompt.js";
+import { exitOnCtrlC, interrupted, markStdinBroken } from "./prompt.js";
 import { pollForGrant, requestDeviceCode, revokeOwnKey, type DeviceCode, type DeviceGrant, type RevokeOutcome } from "./auth.js";
 import {
   configPath, deletePending, deleteProfile, keySourceLabel, maskKey, readConfig, readPending, saveProfile, writeConfig, writePending, type ResolvedAuth,
@@ -356,10 +356,12 @@ async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Pr
   ctx.err("");
   const browserOk = canOpenBrowser(ctx.env) && p.flags["no-browser"] !== true;
   let rl: ReturnType<typeof createInterface> | undefined;
+  let offCtrlC: (() => void) | undefined;
   let entered = false;
   if (browserOk) {
     rl = createInterface({ input: process.stdin, output: process.stderr });
     rl.on("SIGINT", interrupted);
+    offCtrlC = exitOnCtrlC();
     // The interface stays open after Enter: closing it let a Ctrl+C typed right after Enter fall between readline
     // and the process (Mac QA 0.1.7: the process hung, or later ended with 0 instead of 130). It closes when polling ends.
     rl.question(c.dim(t, "Press Enter to open the browser… "), () => {
@@ -377,8 +379,16 @@ async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Pr
     markStdinBroken(); // later questions (init's) must not read the dead stream again
     rl.close();
     rl = undefined;
+    offCtrlC?.();
     ctx.err("");
-    ctx.err(c.dim(t, "Open the link above. Waiting for approval (Ctrl+C to cancel)…"));
+    // The Enter the person is about to press would never arrive here (Mac QA 0.1.9: it waited in the terminal and
+    // answered init's next question instead), so the browser opens without it.
+    if (!entered) {
+      entered = true;
+      openBrowser(link, ctx.env);
+      ctx.err(c.dim(t, "Opening the browser: this terminal cannot pass the Enter key here."));
+    }
+    ctx.err(c.dim(t, "Waiting for approval (Ctrl+C to cancel)…"));
   };
   // Bun emits the read error on the readline interface itself ("EINVAL: invalid argument, kqueue"), Node on stdin.
   if (rl) {
@@ -405,6 +415,7 @@ async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Pr
   } finally {
     process.off("SIGINT", interrupted);
     process.stdin.off("error", stdinFailed);
+    offCtrlC?.();
     // Approved while "Press Enter…" still waits: end that line, or "You're in." is glued to it (QA 10.12).
     if (rl) {
       rl.close();

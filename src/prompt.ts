@@ -9,7 +9,8 @@
  *    exits 0 in the middle of `init` (QA 10.12: «init < /dev/tty shows the first [y/N] and quits with 0»). So the
  *    first failure is remembered, and every later question returns "unreadable" at once.
  */
-import { readSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { isatty } from "node:tty";
 
@@ -79,8 +80,44 @@ function readLineSync(): string | null {
   }
 }
 
+/**
+ * Throw away keys typed before the question was asked. With the event loop unable to read the terminal, the Enter
+ * pressed at "Press Enter to open the browser…" stayed in the terminal's buffer and answered the NEXT question, init's
+ * "Connect Stacklens to them? [Y/n]", with its default: every agent was connected and ~/.zshrc written without
+ * consent (Mac QA 0.1.9). `stty` switches the terminal to "return what is there, even nothing" for the drain.
+ */
+export type Drainer = () => void;
+let drainer: Drainer = discardTypeahead;
+/** Tests replace the drain. */
+export function setDrainer(d: Drainer | undefined): void {
+  drainer = d ?? discardTypeahead;
+}
+
+function discardTypeahead(): void {
+  if (!isatty(0)) return;
+  const saved = spawnSync("stty", ["-g"], { stdio: [0, "pipe", "ignore"] });
+  const mode = saved.status === 0 ? String(saved.stdout).trim() : "";
+  if (!mode) return;
+  if (spawnSync("stty", ["-icanon", "min", "0", "time", "0"], { stdio: [0, "ignore", "ignore"] }).status !== 0) return;
+  try {
+    const buf = Buffer.alloc(256);
+    for (let i = 0; i < 64; i++) {
+      let n = 0;
+      try {
+        n = readSync(0, buf, 0, buf.length, null);
+      } catch {
+        break; // EAGAIN: nothing waiting
+      }
+      if (n <= 0) break;
+    }
+  } finally {
+    spawnSync("stty", [mode], { stdio: [0, "ignore", "ignore"] });
+  }
+}
+
 /** The blocking fallback: the answer, or "unreadable" when even read() gets nothing. */
 function askSync(question: string, printed: boolean): Answer {
+  drainer();
   if (!printed) process.stderr.write(question);
   const text = syncReader();
   if (text === null) {
@@ -99,9 +136,11 @@ export function ask(question: string): Promise<Answer> {
   return new Promise<Answer>((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stderr });
     let done = false;
+    const offCtrlC = exitOnCtrlC();
     const finish = (a: Answer) => {
       if (done) return;
       done = true;
+      offCtrlC();
       process.stdin.off("error", fail);
       process.off("SIGINT", interrupted);
       resolve(a);
@@ -112,6 +151,7 @@ export function ask(question: string): Promise<Answer> {
       markStdinBroken();
       if (done) return;
       done = true;
+      offCtrlC();
       process.stdin.off("error", fail);
       process.off("SIGINT", interrupted);
       rl.close();
@@ -132,6 +172,56 @@ export function ask(question: string): Promise<Answer> {
     });
     rl.question(question, (text) => finish({ kind: "answer", text }));
   });
+}
+
+/**
+ * Ctrl+C read as a byte. While a readline holds the terminal in raw mode, Ctrl+C is the byte 0x03 and readline turns it
+ * into its 'SIGINT' event. Mac QA 0.1.9 saw the first Ctrl+C typed the moment the sign-in code appeared do nothing
+ * (4 of 4 under expect; the second one exited 130). This listener sees the same bytes and ends the program on 0x03
+ * whatever readline made of it. Returns the remover.
+ */
+export function exitOnCtrlC(input: NodeJS.ReadableStream = process.stdin): () => void {
+  const onData = (d: Buffer | string) => {
+    if (typeof d === "string" ? d.includes("\x03") : d.includes(0x03)) interrupted();
+  };
+  input.on("data", onData);
+  return () => input.off("data", onData);
+}
+
+/**
+ * Bun on macOS cannot watch the `/dev/tty` alias (EINVAL kqueue, TASK-4058), so `stacklens init < /dev/tty` could not
+ * take a key at "Press Enter" (Mac QA 0.1.9). The terminal's own device (/dev/ttys003) works: that is what the
+ * installer already passes. When stdin is the alias, the program runs itself again with stdin on the real device and
+ * returns its exit code; null means "carry on here". Only the Bun build on macOS needs it; `force` is for tests.
+ */
+export function rerunOnOwnTerminal(o: { force?: boolean } = {}): number | null {
+  const env = process.env;
+  if (env.STACKLENS_TTY_REOPENED) return null;
+  if (!o.force && !(process.platform === "darwin" && process.versions.bun)) return null;
+  if (!isatty(0)) return null;
+  let fd: number | undefined;
+  try {
+    if (fstatSync(0).rdev !== statSync("/dev/tty").rdev) return null;
+    const name = String(spawnSync("ps", ["-o", "tty=", "-p", String(process.pid)], { stdio: ["ignore", "pipe", "ignore"] }).stdout ?? "").trim();
+    if (!name || /^[?-]+$/.test(name)) return null;
+    const dev = name.startsWith("/") ? name : `/dev/${name}`;
+    if (statSync(dev).rdev === statSync("/dev/tty").rdev) return null;
+    fd = openSync(dev, "r");
+    // The compiled binary's argv[1] is its embedded script ("/$bunfs/root/…"), not an argument to pass on.
+    const args = /^(?:\/\$bunfs\/|B:[\\/]~BUN)/.test(process.argv[1] ?? "") ? process.argv.slice(2) : process.argv.slice(1);
+    // Ctrl+C reaches both processes; this one waits for the child's answer instead of dying first.
+    const ignore = () => {};
+    process.on("SIGINT", ignore);
+    const r = spawnSync(process.execPath, [...process.execArgv, ...args], { stdio: [fd, "inherit", "inherit"], env: { ...env, STACKLENS_TTY_REOPENED: "1" } });
+    process.off("SIGINT", ignore);
+    if (r.error) return null;
+    if (r.signal) return r.signal === "SIGINT" ? 130 : 128 + 15;
+    return r.status ?? 1;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 const YES = /^(y|yes|ja|si|sí|oui|д|да)$/i;

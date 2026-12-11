@@ -30,6 +30,8 @@ jobs:
       - run: node dist/stacklens.mjs --version
       - name: Installers parse
         run: sh -n install/install.sh
+      - name: Terminal flows (Node build)
+        run: python3 scripts/tty-flows.py node dist/stacklens.mjs
 
   # The compiled binary in a real macOS terminal (TASK-4058): `stacklens login` must survive reading the terminal
   # both as /dev/tty (what `install.sh | sh` used to pass) and as the terminal's own device. Node unit tests cannot see
@@ -59,6 +61,19 @@ jobs:
       - run: bash scripts/tty-smoke.sh ./stacklens
         env:
           SMOKE_LABEL: this-commit
+      # Mac QA 0.1.9: `init < /dev/tty` took the Enter meant for the browser as "yes, connect every agent", and a
+      # Ctrl+C typed as the code appeared did nothing. A person at a terminal, in a pseudo-terminal.
+      - name: Terminal flows (this commit)
+        if: always()
+        run: python3 scripts/tty-flows.py ./stacklens
+      - name: Released 0.1.9 under the same flows (diagnostic)
+        if: always()
+        continue-on-error: true
+        run: |
+          a=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)
+          d="$(mktemp -d)"
+          curl -fsSL "https://github.com/stacklens-labs/stacklens-cli/releases/download/v0.1.9/stacklens-darwin-$a.tar.gz" | tar -xz -C "$d"
+          python3 scripts/tty-flows.py "$(find "$d" -type f -name stacklens | head -1)"
       # Diagnostic, not a gate: the released 0.1.1 binary under the same check shows what the fix changed.
       - name: Released 0.1.1 under the same check (diagnostic)
         if: always()

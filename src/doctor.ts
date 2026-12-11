@@ -1,6 +1,7 @@
 import { configPath, maskKey, permissionIssues, readConfig, writeConfig, readPending, writePending } from "./config.js";
 import type { Ctx } from "./context.js";
 import { callTool, DOCS_MCP_URL, rpc } from "./mcp.js";
+import { CliError, EXIT } from "./errors.js";
 import { c } from "./term.js";
 import { CLIENT_INFO, VERSION, userAgent } from "./version.js";
 
@@ -61,7 +62,16 @@ export async function doctor(ctx: Ctx): Promise<{ checks: Check[]; ok: boolean }
       const team = (p.team as Record<string, unknown> | undefined)?.name ?? (p.data as Record<string, unknown> | undefined)?.team;
       checks.push({ name: "auth", status: "ok", detail: `${maskKey(auth.apiKey)} from ${auth.keySource}${team ? `, team ${typeof team === "string" ? team : JSON.stringify(team)}` : ""}` });
     } catch (e) {
-      checks.push({ name: "auth", status: "fail", detail: (e as Error).message, fix: "Run `stacklens login`." });
+      // Only a refused key is fixed by signing in again; a server that is not Stacklens (404) or is down is not
+      // (Mac QA 0.1.9: "Server answered 404. → Run stacklens login").
+      const refused = e instanceof CliError && e.exitCode === EXIT.auth;
+      const serverDown = checks.some((x) => x.name === "network" && x.status === "fail");
+      checks.push({
+        name: "auth",
+        status: "fail",
+        detail: (e as Error).message,
+        fix: refused ? "Run `stacklens login`." : serverDown ? `Check STACKLENS_API_URL (${auth.apiUrl}): it does not answer like the Stacklens API.` : "Retry later; if it persists, run `stacklens login`.",
+      });
     }
   }
 

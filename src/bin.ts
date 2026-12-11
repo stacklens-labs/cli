@@ -1,4 +1,5 @@
 import { main } from "./main.js";
+import { rerunOnOwnTerminal } from "./prompt.js";
 
 // A closed pipe (`stacklens … | head`) is not an error.
 process.stdout.on("error", (e: NodeJS.ErrnoException) => {
@@ -6,7 +7,10 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => {
   throw e;
 });
 
-main(process.argv.slice(2)).then(
+// `stacklens … < /dev/tty` on a Mac: run again on the terminal's own device (Mac QA 0.1.9, see prompt.ts).
+const rerun = rerunOnOwnTerminal({ force: process.env.STACKLENS_TTY_REOPEN === "1" });
+if (rerun !== null) process.exitCode = rerun;
+else main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;
   },

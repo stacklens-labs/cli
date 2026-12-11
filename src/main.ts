@@ -121,7 +121,9 @@ function report(e: unknown, ctx: Ctx | undefined, argv: string[], over: Partial<
     if (!(e instanceof CliError) || ctx?.g.debug) err(String((e as Error)?.stack ?? e));
     return ce.exitCode;
   }
-  err(t ? c.red(t, `Error: ${ce.message}`) : `Error: ${ce.message}`);
+  // A person who answered "no" made no error (Mac QA 0.1.9: "Error: Cancelled. Nothing was changed.").
+  if (ce.cliCode === "cancelled") err(ce.message);
+  else err(t ? c.red(t, `Error: ${ce.message}`) : `Error: ${ce.message}`);
   if (ce.hint) for (const line of ce.hint.split("\n")) err(t ? c.dim(t, line) : line);
   if (ctx?.g.debug && (ce.details || !(e instanceof CliError))) err(e instanceof CliError ? JSON.stringify(ce.details, null, 2) : String((e as Error)?.stack ?? e));
   return ce.exitCode;
