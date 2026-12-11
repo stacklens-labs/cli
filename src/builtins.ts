@@ -66,7 +66,7 @@ export const BUILTIN_SPECS: BuiltinSpec[] = [
     examples: ["stacklens signup", "stacklens signup --email ann@acme.com --json"],
     output: "Same as login",
   },
-  { path: ["logout"], summary: "Forget the key on this machine", examples: ["stacklens logout"], output: "{logged_out, profile, revoke_url}" },
+  { path: ["logout"], summary: "Sign out: revoke this login's key and remove it from this machine", examples: ["stacklens logout"], output: "{logged_out, key_revoked, revoke, profile, revoke_url}" },
   { path: ["whoami"], summary: "Who this key belongs to (live check)", examples: ["stacklens whoami --json"], output: "Account, team, plan and the key's scopes" },
   {
     path: ["auth", "status"],

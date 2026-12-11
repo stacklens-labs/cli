@@ -29,7 +29,7 @@ export const GLOBAL_FLAG_DOCS: Array<{ name: string; type: string; description: 
   { name: "profile", type: "string", description: "Use another saved login" },
   { name: "api-url", type: "string", description: "Another server (default https://app.stacklens.ai)" },
   { name: "quiet", short: "q", type: "boolean", description: "Less on stderr (credits spent still shown)" },
-  { name: "no-color", type: "boolean", description: "Plain output (also NO_COLOR)" },
+  { name: "no-color", type: "boolean", description: "No colour (also NO_COLOR)" },
   { name: "debug", type: "boolean", description: "Log requests to stderr" },
 ];
 

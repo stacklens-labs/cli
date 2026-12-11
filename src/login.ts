@@ -13,11 +13,12 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { interrupted, markStdinBroken } from "./prompt.js";
-import { pollForGrant, requestDeviceCode, type DeviceCode, type DeviceGrant } from "./auth.js";
+import { pollForGrant, requestDeviceCode, revokeOwnKey, type DeviceCode, type DeviceGrant, type RevokeOutcome } from "./auth.js";
 import {
   configPath, deletePending, deleteProfile, keySourceLabel, maskKey, readConfig, readPending, saveProfile, writeConfig, writePending, type ResolvedAuth,
 } from "./config.js";
 import type { Ctx } from "./context.js";
+import { printsJson } from "./context.js";
 import { CliError, EXIT, refusedKey, usageError } from "./errors.js";
 import { callTool } from "./mcp.js";
 import { besideText, pingEnabled, render, spinner } from "./ping.js";
@@ -235,8 +236,7 @@ function finished(ctx: Ctx, mode: "login" | "signup", r: LoginResult): number {
     c.green(t, mode === "signup" ? "Welcome to Stacklens!" : "You're in."),
     `${r.user ?? ""}${r.team?.name ? ` · team ${r.team.name}` : ""}`,
     c.dim(t, `Key ${r.key} · permissions: ${(r.scopes ?? []).join(", ") || "read"}`),
-    "",
-    `Try: ${c.cyan(t, "stacklens search hubspot")}`,
+    ...(suggestFirstQuery ? ["", `Try: ${c.cyan(t, "stacklens search hubspot")}`] : []),
   ];
   ctx.err(pingEnabled(t) ? besideText(render(t, "excited"), done).join("\n") : done.join("\n"));
   return EXIT.ok;
@@ -288,7 +288,19 @@ async function complete(ctx: Ctx, mode: "login" | "signup", given: string | unde
   return finished(ctx, mode === "login" && fromPending ? pending!.mode : mode, saveGrant(ctx, a, await withExpiry(ctx, apiUrl, grant)));
 }
 
-export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]): Promise<number> {
+/** `init` runs the first query itself right after sign-in: the "Try:" line would announce the very next step (Mac QA 0.1.7). */
+let suggestFirstQuery = true;
+
+export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[], opts: { fromInit?: boolean } = {}): Promise<number> {
+  suggestFirstQuery = !opts.fromInit;
+  try {
+    return await loginFlow(ctx, mode, rest);
+  } finally {
+    suggestFirstQuery = true;
+  }
+}
+
+async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Promise<number> {
   const p = parseFlags(rest, LOGIN_SPECS);
   const a = ctx.auth();
   const email = typeof p.flags.email === "string" ? p.flags.email.trim() : undefined;
@@ -308,7 +320,7 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
       logged_in: true, profile: a.profile, user: null, team: facts.team, scopes: facts.scopes ?? null,
       key: maskKey(key), key_name: facts.key_name ?? null, config_path: configPath(ctx.env),
     };
-    if (ctx.machine) printJson(ctx, r);
+    if (printsJson(ctx)) printJson(ctx, r);
     else ctx.err(c.green(ctx.term, `Logged in${facts.team.name ? ` to ${facts.team.name}` : ""} with ${r.key} (profile ${a.profile}).`));
     return EXIT.ok;
   }
@@ -329,7 +341,8 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
   // end: by then the file may belong to an agent that ran `login --json` meanwhile.
   deletePending(ctx.env);
   const t = ctx.term;
-  const big = code.user_code.split("").join(" ");
+  // As typed on the page, so it copies in one piece (Mac QA 0.1.7: "A B C D - E F G H" did not).
+  const big = code.user_code;
   const lines = [
     mode === "signup" ? c.bold(t, "Create your Stacklens account") : c.bold(t, "Sign in to Stacklens"),
     "",
@@ -342,15 +355,20 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
   ctx.err("");
   const browserOk = canOpenBrowser(ctx.env) && p.flags["no-browser"] !== true;
   let rl: ReturnType<typeof createInterface> | undefined;
+  let entered = false;
   if (browserOk) {
     rl = createInterface({ input: process.stdin, output: process.stderr });
     rl.on("SIGINT", interrupted);
+    // The interface stays open after Enter: closing it let a Ctrl+C typed right after Enter fall between readline
+    // and the process (Mac QA 0.1.7: the process hung, or later ended with 0 instead of 130). It closes when polling ends.
     rl.question(c.dim(t, "Press Enter to open the browser… "), () => {
+      entered = true;
       openBrowser(link, ctx.env);
-      rl?.close();
-      rl = undefined;
+      ctx.err(c.dim(t, "Waiting for approval (Ctrl+C to cancel)…"));
     });
   } else ctx.err(c.dim(t, "Waiting for approval (Ctrl+C to cancel)…"));
+  // Ctrl+C reaches the process as a signal whenever no readline holds the terminal (no browser, a dead stdin).
+  process.on("SIGINT", interrupted);
   // The terminal may refuse to be read (TASK-4058: Bun on macOS cannot watch /dev/tty with kqueue, emitted an 'error'
   // nobody listened to, and the sign-in died on screen). Then the Enter shortcut is gone; the link on screen still works.
   const stdinFailed = () => {
@@ -371,11 +389,12 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
   try {
     grant = await pollForGrant(a.apiUrl, code, { fetchImpl: ctx.fetchImpl, command: mode, onPoll: (st, i) => ctx.debug(`${st} → next poll in ${i}s`) });
   } finally {
+    process.off("SIGINT", interrupted);
     process.stdin.off("error", stdinFailed);
     // Approved while "Press Enter…" still waits: end that line, or "You're in." is glued to it (QA 10.12).
     if (rl) {
       rl.close();
-      process.stderr.write("\n");
+      if (!entered) process.stderr.write("\n");
     }
     s.stop();
   }
@@ -387,24 +406,42 @@ export async function login(ctx: Ctx, mode: "login" | "signup", rest: string[]):
 export async function logout(ctx: Ctx, rest: string[]): Promise<number> {
   parseFlags(rest, GLOBAL_FLAGS);
   const a = ctx.auth();
+  // The key this login saved ends on the server first (TASK-4068; Mac QA 0.1.7: "logout" left it working wherever a
+  // copy sat). A key from STACKLENS_API_KEY or --api-key is not ours to end: only the profile's own key is revoked.
+  const saved = typeof a.stored.api_key === "string" && a.stored.api_key ? a.stored.api_key : null;
+  let revoke: { outcome: RevokeOutcome | "not_saved"; detail?: string } = { outcome: "not_saved" };
+  if (saved) revoke = await revokeOwnKey(a.apiUrl, saved, ctx.fetchImpl);
+  const ended = revoke.outcome === "revoked" || revoke.outcome === "gone";
   const had = deleteProfile(a.profile, ctx.env);
   const cfg = readConfig(ctx.env);
   if (cfg.current_profile === a.profile) {
     delete cfg.current_profile;
     writeConfig(cfg, ctx.env);
   }
-  // A key cannot revoke itself over the API (/v1/me/keys is read-only): revoking is one click in the app.
+  const named = a.stored.key_name ? ` and revoke "${a.stored.key_name}"` : "";
+  const why: Record<string, string> = {
+    default_key: "It is your team's default key, which is regenerated in the app, not revoked.",
+    unsupported: "This server cannot revoke a key from the terminal yet.",
+    unreachable: `The server could not be reached${revoke.detail ? ` (${revoke.detail})` : ""}, so the key may still work.`,
+  };
   const r = {
-    logged_out: had, profile: a.profile, key_id: a.stored.key_id ?? null, revoke_url: revokeUrl(a.apiUrl),
-    next_step: `To revoke the key everywhere, open ${revokeUrl(a.apiUrl)}${a.stored.key_name ? ` and revoke "${a.stored.key_name}"` : ""}.`,
+    logged_out: had,
+    profile: a.profile,
+    key_id: a.stored.key_id ?? null,
+    key_revoked: ended,
+    revoke: revoke.outcome,
+    revoke_url: revokeUrl(a.apiUrl),
+    next_step: ended || !saved ? null : `${why[revoke.outcome] ?? ""} To revoke it, open ${revokeUrl(a.apiUrl)}${named}.`.trim(),
     env_key_still_set: Boolean(ctx.env.STACKLENS_API_KEY),
   };
   if (ctx.machine) {
     printJson(ctx, r);
     return EXIT.ok;
   }
-  ctx.err(had ? `Removed the key from this machine (profile ${a.profile}).` : `No saved login in profile ${a.profile}.`);
-  if (had) ctx.err(c.dim(ctx.term, r.next_step));
+  if (!had) ctx.err(`No saved login in profile ${a.profile}.`);
+  else if (ended) ctx.err(`Signed out. The key is revoked and removed from this machine (profile ${a.profile}).`);
+  else ctx.err(`Removed the key from this machine (profile ${a.profile}).`);
+  if (r.next_step) ctx.err(c.dim(ctx.term, r.next_step));
   if (r.env_key_still_set) ctx.err(c.yellow(ctx.term, "STACKLENS_API_KEY is still set in your environment."));
   return EXIT.ok;
 }
@@ -458,7 +495,7 @@ export async function authStatus(ctx: Ctx, rest: string[]): Promise<number> {
       ...(facts.expires_at ? { expires_at: facts.expires_at } : {}),
     });
   }
-  if (ctx.machine) printJson(ctx, status);
+  if (printsJson(ctx)) printJson(ctx, status);
   else {
     const t = ctx.term;
     const team = status.team as { name?: string } | null;
@@ -509,7 +546,7 @@ export function authSwitch(ctx: Ctx, name: string | undefined): number {
   }
   cfg.current_profile = name;
   writeConfig(cfg, ctx.env);
-  if (ctx.machine) printJson(ctx, { current_profile: name, env_key_wins: Boolean(ctx.env.STACKLENS_API_KEY) });
+  if (printsJson(ctx)) printJson(ctx, { current_profile: name, env_key_wins: Boolean(ctx.env.STACKLENS_API_KEY) });
   else ctx.err(c.green(ctx.term, `Now using profile ${name}${cfg.profiles[name]!.team?.name ? ` (team ${cfg.profiles[name]!.team!.name})` : ""}.`));
   if (ctx.env.STACKLENS_API_KEY && !ctx.machine) ctx.err(c.yellow(ctx.term, "STACKLENS_API_KEY is set and still wins."));
   return EXIT.ok;

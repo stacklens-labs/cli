@@ -72,6 +72,38 @@ async function post(base: string, path: string, body: unknown, f: FetchLike): Pr
   return { status: res.status, json };
 }
 
+/**
+ * `DELETE /v1/me/keys/current`: the key ends itself on the server (TASK-4068; Mac QA 0.1.7: logout left it alive).
+ * Never throws: logout removes the local copy whatever the server says, and reports what happened.
+ *   revoked: the server revoked it now · gone: the server no longer accepts it (revoked before, or expired)
+ *   default_key: the team's default key, replaced in the app instead · unsupported: a server without the method
+ *   unreachable: no answer, the key may still work
+ */
+export type RevokeOutcome = "revoked" | "gone" | "default_key" | "unsupported" | "unreachable";
+export async function revokeOwnKey(base: string, apiKey: string, f: FetchLike): Promise<{ outcome: RevokeOutcome; detail?: string }> {
+  let res: Response;
+  try {
+    res = await f(`${base}/api/v1/me/keys/current`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${apiKey}`, accept: "application/json", "user-agent": userAgent() },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (e) {
+    return { outcome: "unreachable", detail: netReason(e) };
+  }
+  let code: unknown;
+  try {
+    code = ((await res.json()) as { error?: { code?: unknown } })?.error?.code;
+  } catch {
+    /* a body that is not JSON: judged by the status */
+  }
+  if (res.ok) return { outcome: "revoked" };
+  if (res.status === 401 && (code === "invalid_key" || code === "key_expired")) return { outcome: "gone" };
+  if (res.status === 409 && code === "still_in_use") return { outcome: "default_key" };
+  if (res.status === 404 || res.status === 405) return { outcome: "unsupported" };
+  return { outcome: "unreachable", detail: `the server answered ${res.status}` };
+}
+
 /** Sanitised device label the approval page shows ("CLI · <hostname>"). */
 export function deviceInfo(): { hostname: string; os: string } {
   const h = hostname().replace(/[^\w.\-]/g, "").slice(0, 64) || "terminal";

@@ -194,6 +194,13 @@ type Guarded = { args: Record<string, unknown> } | { done: Record<string, unknow
  * for 1 credit?" and refused only after "yes". Advisory: unknown scopes, or a tool without `_meta` scope (an older
  * server), fall through to the old path, and the server still enforces.
  */
+/** The approval page's own words for a permission: `login` has no flag for it, the page has a checkbox (Mac QA 0.1.7). */
+const SCOPE_CHECKBOX: Record<string, string> = { unlock: "Unlock companies", signals: "Manage detectors", tables: "Manage tables", export: "Create exports", admin: "Manage teams and members" };
+export function scopeHint(scope: string): string {
+  const box = SCOPE_CHECKBOX[scope];
+  return `Run \`stacklens login\` again and, on the approval page, tick ${box ? `"${box}"` : `the "${scope}" permission`}.`;
+}
+
 async function missingScope(ctx: Ctx, plan: Plan, call: Caller): Promise<string | null> {
   const need = plan.tool._meta?.["ai.stacklens/scope"];
   if (!need || need === "read") return null;
@@ -222,7 +229,7 @@ async function guard(ctx: Ctx, plan: Plan, risk: Risk, call: Caller): Promise<Gu
       throw new CliError(
         `This API key does not carry the "${need}" permission, so it cannot ${what}. Nothing was priced or charged.`,
         EXIT.refused,
-        `Approve a new key with the ${need} permission: stacklens login`,
+        scopeHint(need),
         "scope_not_granted",
         undefined,
         undefined,
@@ -352,7 +359,7 @@ export async function execute(ctx: Ctx, plan: Plan): Promise<number | void> {
       if (e instanceof CliError && e.apiCode === "scope_not_granted" && (risk === "spend" || risk === "standing")) {
         // `buy` quotes first: the refusal names the quote tool, which reads as the wrong command (QA 0.1.4).
         const msg = plan.flow === "buy" ? "This API key does not carry the \"unlock\" permission, so it cannot buy technographics." : e.message;
-        throw new CliError(msg, EXIT.refused, "Approve a new key with the unlock permission: stacklens login", e.apiCode, e.details, undefined, e.extra);
+        throw new CliError(msg, EXIT.refused, scopeHint("unlock"), e.apiCode, e.details, undefined, e.extra);
       }
       throw refusedKey(e, source);
     }

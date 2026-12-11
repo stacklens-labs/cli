@@ -174,7 +174,7 @@ describe("spending", () => {
     });
     const r = await run(["companies", "unlock", "stripe", "--yes"], { env: loggedIn(), fetchImpl: f });
     expect(r.code).toBe(4);
-    expect(JSON.parse(r.out).error).toMatchObject({ code: "scope_not_granted", next_step: expect.stringMatching(/new key with the unlock permission: stacklens login/) });
+    expect(JSON.parse(r.out).error).toMatchObject({ code: "scope_not_granted", next_step: expect.stringMatching(/stacklens login.*tick "Unlock companies"/) });
   });
   it("a server validation error points at the lookup command", async () => {
     const r = await run(["companies", "search", "--country", "Germny"], {

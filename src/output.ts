@@ -123,7 +123,8 @@ export function summarize(v: unknown, max = 60): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "string") return readable(v.replace(/\s+/g, " "));
   if (typeof v === "number") {
-    if (Number.isInteger(v)) return Math.abs(v) >= 10000 ? v.toLocaleString("en-US") : String(v);
+    // Thousands get separators from 1 000 (Mac QA 0.1.7: "1285" beside "7,122"); a year (founded 1998) stays a year.
+    if (Number.isInteger(v)) return Math.abs(v) >= 1000 && !(v >= 1900 && v <= 2100) ? v.toLocaleString("en-US") : String(v);
     // A table cell is read, not computed with: 0.9958183856812262 → 0.9958 (QA 0.1.6). JSON keeps the full value.
     return String(Number(v.toPrecision(4)));
   }
@@ -155,7 +156,8 @@ export function summarize(v: unknown, max = 60): string {
       return x === null || typeof x !== "object";
     });
     if (scalars.length && scalars.length <= 3) return scalars.map((k) => `${k}=${summarize((v as Record<string, unknown>)[k])}`).join(" ");
-    return `{${keys.slice(0, 3).join(", ")}${keys.length > 3 ? ", …" : ""}}`;
+    // The keys name what is inside (a detector's filters per source); braces read as code in a table (Mac QA 0.1.7).
+    return `${keys.slice(0, 3).join(", ")}${keys.length > 3 ? ", …" : ""}`;
   }
   return String(v);
 }
@@ -167,8 +169,10 @@ function pickName(x: unknown): string | undefined {
   return undefined;
 }
 
+// "heading" right after "title": every hit of one docs page shares the title, the heading is what tells them apart
+// (Mac QA 0.1.7: at 60 columns `docs search` showed eight identical "Rate limits /api/rate-limits api" rows).
 const PRIORITY = [
-  "name", "company_name", "title", "product_name", "slug", "company_slug", "catalog_type", "value", "count", "hq_country", "industry", "employee_count", "category_l1", "vendor_name", "company_count",
+  "name", "company_name", "title", "heading", "product_name", "slug", "company_slug", "catalog_type", "value", "count", "hq_country", "industry", "employee_count", "category_l1", "vendor_name", "company_count",
   // A price is what a quote is asked for: it leads, the token follows (QA 0.1.6: the price sat in "20 more columns").
   "credits_required", "would_charge_credits", "unique_company_count", "already_unlocked_count", "balance", "balance_after",
 ];
@@ -254,7 +258,8 @@ export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: 
   const out = [line(cols, true), ...cells.map((r) => line(r, false))];
   if (dropped.length) {
     const named = dropped.slice(0, 5).join(", ") + (dropped.length > 5 ? ", …" : "");
-    out.push(c.dim(t, truncate(`${dropped.length} more column${dropped.length > 1 ? "s" : ""} (${named}): --select or -o json`, t.columns)));
+    // The way out is the part that must survive a narrow terminal: the names wrap, the hint is never cut (Mac QA 0.1.7).
+    for (const l of wrapText(`${dropped.length} more column${dropped.length > 1 ? "s" : ""}: ${named}. See them with --select or -o json.`, t.columns)) out.push(c.dim(t, l));
   }
   return out.join("\n");
 }

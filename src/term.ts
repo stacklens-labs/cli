@@ -12,8 +12,9 @@ export interface Term {
   ci: boolean;
   quiet: boolean;
   /**
-   * A person is reading stdout: a terminal, not CI, no NO_COLOR (owner, 09.12). Only then the
-   * default output is a table and Ping is drawn; everything else gets plain JSON.
+   * A person is reading stdout: a terminal, not CI, not TERM=dumb (owner, 09.12). Only then the
+   * default output is a table and Ping is drawn; everything else gets plain JSON. NO_COLOR takes away colour
+   * only (no-color.org): many people set it globally, and it turned their tables into JSON (Mac QA 0.1.7).
    */
   pretty: boolean;
 }
@@ -35,7 +36,8 @@ export function detectTerm(o: TermOpts = {}): Term {
   const ci = Boolean(env.CI && env.CI !== "false" && env.CI !== "0");
   const isTTY = Boolean(out.isTTY);
   const errTTY = Boolean(err.isTTY);
-  const noColor = o.noColor || "NO_COLOR" in env || env.TERM === "dumb";
+  // no-color.org: present AND not empty disables colour; an empty NO_COLOR is ignored.
+  const noColor = o.noColor || Boolean(env.NO_COLOR) || env.TERM === "dumb";
   const forced = env.FORCE_COLOR !== undefined && env.FORCE_COLOR !== "0";
   const color = !noColor && (forced || isTTY || errTTY);
   const truecolor = color && /truecolor|24bit/i.test(env.COLORTERM ?? "");
@@ -48,7 +50,7 @@ export function detectTerm(o: TermOpts = {}): Term {
     columns: out.columns && out.columns > 20 ? out.columns : 100,
     ci,
     quiet: Boolean(o.quiet),
-    pretty: isTTY && !ci && !("NO_COLOR" in env),
+    pretty: isTTY && !ci && env.TERM !== "dumb",
   };
 }
 

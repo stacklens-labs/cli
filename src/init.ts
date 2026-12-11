@@ -123,7 +123,7 @@ export async function init(ctx: Ctx, rest: string[], firstQuery: () => Promise<v
   // 1. sign in
   if (plan.auth.action === "sign_in") {
     ctx.err(c.bold(t, "1. Sign in"));
-    await login(ctx, "login", email ? ["--email", email] : []);
+    await login(ctx, "login", email ? ["--email", email] : [], { fromInit: true });
   } else ctx.err(`${c.bold(t, "1. Sign in")}  ${plan.auth.action === "skip" ? c.dim(t, "skipped") : c.green(t, `already signed in (${plan.auth.source})`)}`);
 
   // 2. agents: ONE question for everything found (owner, 10.12: six [y/N] questions read as a form, and Enter said
@@ -142,9 +142,11 @@ export async function init(ctx: Ctx, rest: string[], firstQuery: () => Promise<v
     const go =
       named || ctx.g.yes || !ctx.interactive
         ? true
-        : await askYesNo(`  Connect Stacklens to ${names.length === 1 ? "it" : "them"}?`, true, () =>
-            ctx.err(c.dim(t, "  Could not read the keyboard, so the answer is the default: yes.")),
-          );
+        : await askYesNo(`  Connect Stacklens to ${names.length === 1 ? "it" : "them"}?`, true, () => {
+            // It writes other programs' configs: a keyboard it cannot read is not a "yes" (Mac QA 0.1.7: "n" typed, 4 configs written).
+            ctx.err(c.dim(t, "  Could not read the keyboard, so nothing was connected."));
+            return false;
+          });
     if (!go) {
       ctx.err(c.dim(t, "  Skipped."));
       ctx.err(later);
@@ -167,12 +169,15 @@ export async function init(ctx: Ctx, rest: string[], firstQuery: () => Promise<v
         }
       }
       if (anyInstalled) {
+        // VS Code's config asks for the key itself (`${input:…}`); the shell profile does not reach it (Mac QA 0.1.7).
+        if (plan.mcp.some((m) => m.agent === "vscode")) ctx.err(c.dim(t, "  VS Code asks for the key the first time it connects: paste the output of `stacklens auth token`."));
         const r = addKeyToProfile(ctx.env);
         if (!r) ctx.err(c.dim(t, `  Agents read the key from STACKLENS_API_KEY. Set it for your user: ${plan.env}`));
         else if (r.already) ctx.err(c.dim(t, `  Agents get the key from ${tilde(r.file, ctx.env)} (already set up).`));
         else {
           ctx.err(`  ${c.green(t, "✓")} Key for agents: added to ${tilde(r.file, ctx.env)}`);
-          ctx.err(c.dim(t, "  Quit and reopen your agents (Cursor, VS Code, Claude Code) and open a new terminal, so they pick it up."));
+          const reopen = plan.mcp.map((m) => CLIENT_LABEL[m.agent]).filter((x) => x !== CLIENT_LABEL.vscode);
+          if (reopen.length) ctx.err(c.dim(t, `  Quit and reopen ${reopen.join(", ")} and open a new terminal, so they pick it up.`));
         }
       }
     }

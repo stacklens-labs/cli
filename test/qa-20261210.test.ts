@@ -144,7 +144,9 @@ describe("a terminal that cannot be read", () => {
     const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const said: string[] = [];
     try {
-      expect(await p.askYesNo("  Connect?", true, () => said.push("default"))).toBe(true);
+      expect(await p.askYesNo("  Connect?", true, () => void said.push("default"))).toBe(true);
+      // A caller that writes files answers for itself: "no" (Mac QA 0.1.7).
+      expect(await p.askYesNo("  Connect?", true, () => false)).toBe(false);
       expect(await p.askYesNo("Spend 10 credits?", false)).toBe(false);
     } finally {
       write.mockRestore();
@@ -288,7 +290,8 @@ describe("0.1.6 Mac QA round (TASK-4067)", () => {
       for (const line of stripAnsi(h.out).split("\n")) {
         if (/tool: \w+/.test(line)) continue;
         if (/\bstacklens_[a-z_]+\b/.test(line)) bad.push(`${cmd.path.join(" ")}: ${line.trim().slice(0, 90)}`);
-        if (/\w…$/.test(line.trim())) bad.push(`${cmd.path.join(" ")} cut: ${line.trim().slice(-40)}`);
+        if (/\S …$|\w…$/.test(line.trim()) && !/<[^>]*…>/.test(line)) bad.push(`${cmd.path.join(" ")} cut: ${line.trim().slice(-40)}`);
+        if (/\*\*/.test(line)) bad.push(`${cmd.path.join(" ")} markdown: ${line.trim().slice(0, 60)}`);
       }
     }
     expect(bad).toEqual([]);
@@ -309,5 +312,102 @@ describe("0.1.6 Mac QA round (TASK-4067)", () => {
   it("a refused connection reads as words, not the runtime's text", () => {
     expect(netReason(new Error("ECONNREFUSED: Unable to connect. Is the computer able to access the url?"))).toBe("the connection was refused");
     expect(netReason(Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }))).toBe("the address does not resolve");
+  });
+});
+
+describe("0.1.7 Mac QA round (TASK-4068)", () => {
+  it("NO_COLOR takes away colour, not the table; an empty NO_COLOR is ignored", async () => {
+    const { detectTerm } = await import("../src/term.js");
+    const tty = { isTTY: true, columns: 80 };
+    const on = detectTerm({ env: { NO_COLOR: "1" }, stdout: tty, stderr: tty, stdin: tty });
+    expect(on).toMatchObject({ pretty: true, color: false });
+    const empty = detectTerm({ env: { NO_COLOR: "" }, stdout: tty, stderr: tty, stdin: tty });
+    expect(empty).toMatchObject({ pretty: true, color: true });
+    expect(detectTerm({ env: { TERM: "dumb" }, stdout: tty, stderr: tty, stdin: tty }).pretty).toBe(false);
+  });
+  it("help text: no Markdown bold, argument names spelled as this command's flags", async () => {
+    const { helpText } = await import("../src/help.js");
+    expect(helpText("**Start here** with employees_min, `uses` and name.", { employees_min: "employees-min", uses: "uses", name: "name" })).toBe(
+      "Start here with `--employees-min`, `--uses` and name.",
+    );
+  });
+  it("the more-columns note keeps its way out on a narrow terminal", async () => {
+    const { renderTable } = await import("../src/output.js");
+    const row = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`column_number_${i}`, "value value"]));
+    const out = renderTable([row], { ...pipeTerm(), columns: 60 } as never);
+    expect(out.replace(/\n/g, " ")).toMatch(/See them with --select or -o json\./);
+  });
+  it("numbers from 1 000 get separators, years do not", async () => {
+    const { summarize } = await import("../src/output.js");
+    expect([1285, 7122, 999, 1998, 2026, 909229].map((n) => summarize(n))).toEqual(["1,285", "7,122", "999", "1998", "2026", "909,229"]);
+  });
+  it("the sign-in code is shown as typed, so it copies in one piece", () => {
+    const src = readFileSync(join(__dirname, "../src/login.ts"), "utf8");
+    expect(src).toMatch(/const big = code\.user_code;/);
+  });
+  it("the scope hint names the approval page's checkbox", async () => {
+    const { scopeHint } = await import("../src/run.js");
+    expect(scopeHint("unlock")).toBe('Run `stacklens login` again and, on the approval page, tick "Unlock companies".');
+  });
+});
+
+describe("0.1.7 Mac QA round 2 (TASK-4068)", () => {
+  it("a format named with -o wins over machine mode for commands that print their own summary", async () => {
+    const { printsJson } = await import("../src/context.js");
+    expect(printsJson({ machine: true, g: {} as never })).toBe(true);
+    expect(printsJson({ machine: true, g: { output: "json" } as never })).toBe(true);
+    expect(printsJson({ machine: true, g: { output: "table" } as never })).toBe(false);
+    expect(printsJson({ machine: false, g: {} as never })).toBe(false);
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const table = await run(["auth", "status", "-o", "table"], { env });
+    expect(table.out.trim().startsWith("{")).toBe(false);
+    expect(table.out).toContain("from");
+    const json = await run(["auth", "status"], { env });
+    expect(JSON.parse(json.out).key).toBeTruthy();
+  });
+  it("docs hits that share a title are told apart by their heading, which comes second", () => {
+    const rows = [
+      { path: "/api/rate-limits", anchor: "", title: "Rate limits", heading: "Rate limits", portal: "api" },
+      { path: "/api/rate-limits", anchor: "rows-per-day", title: "Rate limits", heading: "Rows per day", portal: "api" },
+    ];
+    expect(columnsOf(rows).slice(0, 2)).toEqual(["title", "heading"]);
+  });
+  it("an object cell names its keys without braces", () => {
+    expect(summarize({ job_postings: { country_en: ["Germany"], function: ["eng"] , seniority: ["senior"], extra: 1 } })).toBe("job_postings");
+    expect(summarize({ a: { x: 1 }, b: { y: 2 }, c: { z: 3 }, d: { w: 4 } })).toBe("a, b, c, …");
+  });
+  it("a used-up row budget is said once, and the hint says what to do", async () => {
+    const env = tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
+    const f = fakeFetch({
+      stacklens_search_companies: () => ({
+        error: { code: "row_budget_exhausted", type: "rate_limit", message: "Daily row budget of 900 is used up. It resets at 00:00 UTC." },
+      }),
+    });
+    const r = await run(["companies", "search", "--country", "Germany"], { env, fetchImpl: f, term: ttyTerm() });
+    expect(stripAnsi(r.err).match(/used up/g)?.length).toBe(1);
+    expect(r.err).toContain("--limit");
+  });
+  it("a hint whose argument is a scope object is written as its word, never [object Object] (dev e2e)", () => {
+    expect(commandForHint({ tool: "stacklens_quote_technographics", args: { scopes: [{ catalog_type: "vendor", slug: "hubspot" }] } })).toBe(
+      "stacklens technographics quote vendor:hubspot",
+    );
+    const any = commandForHint({ tool: "stacklens_quote_technographics", args: { scopes: [{ weird: 1 }] } });
+    expect(any ?? "").not.toContain("[object Object]");
+  });
+  it("every rule example in help is a versioned rule the server accepts (dev e2e: `{\"any\":…}` was refused)", () => {
+    for (const c of COMMANDS) for (const e of c.examples ?? []) {
+      const m = e.match(/--rule '([^']+)'/);
+      if (m) expect(JSON.parse(m[1]!)).toMatchObject({ version: 1, root: expect.any(Object) });
+    }
+  });
+  it("Ctrl+C while the sign-in waits, or at a question, always ends with 130 and a line break", () => {
+    const login = readFileSync(join(__dirname, "../src/login.ts"), "utf8");
+    expect(login).toMatch(/process\.on\("SIGINT", interrupted\)/);
+    expect(login).toMatch(/process\.off\("SIGINT", interrupted\)/);
+    // The interface is not closed in the Enter callback: that left a window where Ctrl+C was lost.
+    expect(login).not.toMatch(/openBrowser\(link, ctx\.env\);\s*rl\?\.close\(\)/);
+    const prompt = readFileSync(join(__dirname, "../src/prompt.ts"), "utf8");
+    expect(prompt).toMatch(/process\.on\("SIGINT", interrupted\)/);
+    expect(prompt).toMatch(/process\.off\("SIGINT", interrupted\)/);
   });
 });

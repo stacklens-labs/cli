@@ -255,8 +255,9 @@ Restart your agents or open a new terminal after `init` so they pick it up.
 
 The key is saved in `~/.config/stacklens/config.json` (mode 0600), and only after the server accepted it.
 Keys are never taken from the command line: `login --with-key` reads stdin. `stacklens doctor` checks the
-setup and `--fix` repairs file permissions. `stacklens logout` removes the key from this machine. To
-revoke it, use **API keys** in the app.
+setup and `--fix` repairs file permissions. `stacklens logout` revokes the key on the server
+(`DELETE /v1/me/keys/current`) and removes it from this machine. If the server cannot be reached, it says so and
+names the key to revoke under **API keys** in the app.
 
 | Variable | Effect |
 |---|---|
@@ -264,7 +265,7 @@ revoke it, use **API keys** in the app.
 | `STACKLENS_PROFILE` | Saved sign-in to use (same as `--profile`) |
 | `STACKLENS_CONFIG_DIR` | Where `config.json` lives (default `~/.config/stacklens`) |
 | `STACKLENS_NO_UPDATE_CHECK` | Turns off the daily update check. It never runs in machine mode, CI or under `npx` |
-| `NO_COLOR` | Plain output |
+| `NO_COLOR` | No colour (tables stay tables; an empty value is ignored) |
 
 The CLI sends no analytics of its own. Stacklens records your API calls as its
 [Privacy Policy](https://stacklens.ai/en/privacy) describes.

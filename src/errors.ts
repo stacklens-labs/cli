@@ -86,7 +86,9 @@ const API_CODE_HINTS: Record<string, { exit: ExitCode; hint: string }> = {
   rate_limited: { exit: EXIT.server, hint: "Too many requests. Wait a few seconds and retry." },
   daily_cap_reached: { exit: EXIT.refused, hint: "Today's limit is reached. It resets at 00:00 UTC." },
   api_key_daily_cap_reached: { exit: EXIT.refused, hint: "This key's daily cap is reached. It resets at 00:00 UTC." },
-  row_budget_exhausted: { exit: EXIT.refused, hint: "Daily row budget is used up. Ask for fewer rows or wait until 00:00 UTC." },
+  // The server's message already says the budget is used up and when it resets; the hint adds only what to do
+  // (Mac QA 0.1.7: the same sentence twice).
+  row_budget_exhausted: { exit: EXIT.refused, hint: "Ask for fewer rows with --limit, or come back after the reset." },
   unlock_velocity_exceeded: { exit: EXIT.refused, hint: "Unlocking too fast. Slow down and retry later." },
   quote_expired: { exit: EXIT.refused, hint: "The price quote expired. Run the command again for a fresh quote." },
   purchase_in_progress: { exit: EXIT.refused, hint: "The same purchase is already running. Wait for it to finish." },

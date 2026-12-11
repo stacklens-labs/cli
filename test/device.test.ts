@@ -76,7 +76,7 @@ describe("device flow", () => {
     const env = tmpEnv({ STACKLENS_API_URL: base });
     const r = await run(["login", "--email", "ana@acme.com"], { env, term: ttyTerm(), fetchImpl: fetch });
     expect(r.code).toBe(0);
-    expect(r.err).toMatch(/B C D F - G H J K/);
+    expect(r.err).toMatch(/Your code:.*BCDF-GHJK/);
     expect(r.err).toMatch(/cli\?code=BCDF-GHJK#email=ana%40acme\.com/);
     expect(r.err + r.out).not.toMatch(/sl_grantedgrantedgranted/);
     expect(statSync(configPath(env)).mode & 0o777).toBe(0o600);

@@ -169,10 +169,45 @@ describe("auth status / list / switch", () => {
     expect(bad.code).toBe(2);
     expect(JSON.parse(bad.out).error.next_step).toMatch(/work/);
   });
-  it("logout explains how to revoke (the API cannot) and keeps the env warning", async () => {
-    const r = await run(["logout"], { env: loggedIn() });
-    expect(JSON.parse(r.out)).toMatchObject({ logged_out: true, revoke_url: "http://fake/en/workspace/api/keys" });
-    expect(JSON.parse(r.out).next_step).toContain('revoke "CLI · box"');
+  // TASK-4068 (Mac QA 0.1.7, Ф1): logout used to forget the key locally and leave it working on the server.
+  const server = (status: number, body: unknown, seen: { method?: string; url?: string; auth?: string | null }[] = []) =>
+    (async (input: string | URL | Request, init?: RequestInit) => {
+      seen.push({ method: init?.method, url: String(input), auth: new Headers(init?.headers).get("authorization") });
+      return Response.json(body, { status });
+    }) as typeof fetch;
+  it("logout revokes the saved key on the server, then removes it", async () => {
+    const seen: { method?: string; url?: string; auth?: string | null }[] = [];
+    const env = loggedIn();
+    const r = await run(["logout"], { env, fetchImpl: server(200, { revoked: true }, seen) });
+    expect(JSON.parse(r.out)).toMatchObject({ logged_out: true, key_revoked: true, revoke: "revoked", next_step: null });
+    expect(seen).toEqual([{ method: "DELETE", url: "http://fake/api/v1/me/keys/current", auth: `Bearer ${KEY}` }]);
+    expect((await run(["auth", "token"], { env })).code).not.toBe(0);
+  });
+  it("a key the server no longer accepts counts as ended", async () => {
+    const r = await run(["logout"], { env: loggedIn(), fetchImpl: server(401, { error: { code: "invalid_key" } }) });
+    expect(JSON.parse(r.out)).toMatchObject({ key_revoked: true, revoke: "gone", next_step: null });
+  });
+  it("when the server cannot revoke it, logout still removes the key and says where to revoke it", async () => {
+    for (const [status, body, outcome, why] of [
+      [404, { error: { code: "no_such_method" } }, "unsupported", /cannot revoke a key from the terminal/],
+      [409, { error: { code: "still_in_use" } }, "default_key", /default key/],
+      [500, { error: { code: "internal_error" } }, "unreachable", /answered 500/],
+    ] as const) {
+      const r = await run(["logout"], { env: loggedIn(), fetchImpl: server(status, body) });
+      const j = JSON.parse(r.out);
+      expect(j).toMatchObject({ logged_out: true, key_revoked: false, revoke: outcome, revoke_url: "http://fake/en/workspace/api/keys" });
+      expect(j.next_step).toMatch(why);
+      expect(j.next_step).toContain('revoke "CLI · box"');
+    }
+    const off = await run(["logout"], { env: loggedIn(), fetchImpl: (async () => { throw Object.assign(new Error("x"), { code: "ECONNREFUSED" }); }) as typeof fetch });
+    expect(JSON.parse(off.out)).toMatchObject({ logged_out: true, key_revoked: false, revoke: "unreachable" });
+    expect(JSON.parse(off.out).next_step).toMatch(/connection was refused.*may still work/);
+  });
+  it("a key from STACKLENS_API_KEY is not this login's: nothing is revoked", async () => {
+    const seen: { method?: string }[] = [];
+    const r = await run(["logout"], { env: { ...tmpEnv(), STACKLENS_API_KEY: KEY }, fetchImpl: server(200, {}, seen) });
+    expect(seen).toEqual([]);
+    expect(JSON.parse(r.out)).toMatchObject({ logged_out: false, key_revoked: false, revoke: "not_saved", env_key_still_set: true });
   });
 });
 

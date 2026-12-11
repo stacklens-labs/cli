@@ -43,6 +43,7 @@ export function ask(question: string): Promise<Answer> {
       if (done) return;
       done = true;
       process.stdin.off("error", fail);
+      process.off("SIGINT", interrupted);
       resolve(a);
       rl.close();
     };
@@ -54,6 +55,9 @@ export function ask(question: string): Promise<Answer> {
     process.stdin.once("error", fail);
     rl.once("error", fail); // Bun reports the read error on the interface (TASK-4058)
     rl.on("SIGINT", interrupted);
+    // Bun can deliver Ctrl+C as a process signal instead of the interface's event; the default then killed the program
+    // with no line break and the shell prompt landed on the question (Mac QA 0.1.7).
+    process.on("SIGINT", interrupted);
     // End of input with no answer (Ctrl+D, a closed pipe): nothing more will ever be read.
     rl.once("close", () => {
       if (!done) fail();
@@ -69,13 +73,14 @@ const NO = /^(n|no|nein|non|н|нет)$/i;
  * A yes/no question with a stated default. Enter takes the default; an answer that is neither yes nor no is asked
  * again (at most twice), not silently read as "no". An unreadable terminal takes the default and says so.
  */
-export async function askYesNo(question: string, defaultYes: boolean, onUnreadable?: () => void): Promise<boolean> {
+/** `onUnreadable` may give its own answer: a question that writes files must not take "yes" from a keyboard it cannot read. */
+export async function askYesNo(question: string, defaultYes: boolean, onUnreadable?: () => boolean | void): Promise<boolean> {
   const hint = defaultYes ? "[Y/n]" : "[y/N]";
   for (let i = 0; i < 3; i++) {
     const a = await ask(`${question} ${hint} `);
     if (a.kind === "unreadable") {
-      onUnreadable?.();
-      return defaultYes;
+      const own = onUnreadable?.();
+      return typeof own === "boolean" ? own : defaultYes;
     }
     const t = a.text.trim();
     if (!t) return defaultYes;

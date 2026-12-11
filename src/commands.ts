@@ -218,7 +218,8 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     path: ["detectors", "preview"], tool: "stacklens_preview_detector_rule", summary: "Try a rule on recent documents (free)",
-    examples: ["stacklens detectors preview --rule '{\"any\":[\"snowflake\"]}'"],
+    // A rule the server accepts as written (dev e2e 11.12: the old `{"any":[…]}` example was refused, it has no version).
+    examples: ["stacklens detectors preview --rule '{\"version\":1,\"root\":{\"id\":\"t1\",\"type\":\"term\",\"value\":\"snowflake\"}}'"],
   },
   {
     path: ["detectors", "create"], tool: "stacklens_create_detector", summary: "Create a detector (each finding costs a credit; asks first)",
@@ -454,7 +455,14 @@ export function commandForHint(h: { tool: string; args?: Record<string, unknown>
         ok = false;
         break;
       }
-      words.push(...(Array.isArray(v) ? v : [v]).map((x) => quoteWord(String(x))));
+      // A scope object is typed as its word (`technographics quote software:hubspot-crm`); any other object has no
+      // word, so this command cannot be written and the next one is tried (dev e2e 11.12: "quote '[object Object]'").
+      const typed = (Array.isArray(v) ? v : [v]).map(asWord);
+      if (typed.some((x) => x === undefined)) {
+        ok = false;
+        break;
+      }
+      words.push(...typed.map((x) => quoteWord(x!)));
     }
     if (!ok) continue;
     for (const [k, v] of Object.entries(rest)) {
@@ -464,6 +472,13 @@ export function commandForHint(h: { tool: string; args?: Record<string, unknown>
     return ["stacklens", ...c.path, ...words].join(" ");
   }
   return undefined;
+}
+
+function asWord(x: unknown): string | undefined {
+  if (x === null || typeof x !== "object") return String(x);
+  const o = x as Record<string, unknown>;
+  const type = o.catalog_type ?? o.type;
+  return typeof type === "string" && typeof o.slug === "string" ? `${type}:${o.slug}` : undefined;
 }
 
 function quoteWord(w: string): string {

@@ -53,6 +53,14 @@ export interface Ctx {
   interactive: boolean;
 }
 
+/**
+ * Whether a command that prints its own summary answers in JSON. Machine mode does, unless the person asked for
+ * another format by name: `auth status -o table | cat` printed JSON (Mac QA 0.1.7) while `credits -o table` printed a table.
+ */
+export function printsJson(ctx: Pick<Ctx, "machine" | "g">): boolean {
+  return ctx.machine && !(ctx.g.output && ctx.g.output !== "json");
+}
+
 export function globalsFrom(flags: Record<string, boolean | string | string[]>): Globals {
   const num = (name: string): number | undefined => {
     const v = flags[name];
