@@ -72,7 +72,9 @@ os.chmod(browser, 0o755)
 
 
 def env_for(home):
-    e = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS", "STACKLENS_API_KEY", "SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT")}
+    # XDG_* too: Ubuntu runners set XDG_CONFIG_HOME, so every flow shared one profile and the flow after the first
+    # sign-in found "already signed in" (CI of 0.1.12, test (18)).
+    e = {k: v for k, v in os.environ.items() if k not in ("CI", "GITHUB_ACTIONS", "STACKLENS_API_KEY", "SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT") and not k.startswith("XDG_")}
     e.update(HOME=home, STACKLENS_API_URL=API, BROWSER=browser, STACKLENS_NO_UPDATE_CHECK="1", TERM="xterm-256color",
              SHELL="/bin/zsh", NO_COLOR="1", COLUMNS="80")
     return e
