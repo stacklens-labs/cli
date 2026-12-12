@@ -73,7 +73,7 @@ describe("0.1.11 Mac QA round (TASK-4084)", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const order: string[] = [];
     const answers = ["", "n"];
-    setDrainer(() => order.push("drain"));
+    setDrainer(() => { order.push("drain"); });
     setSyncReader(() => (order.push("read"), answers.shift() ?? null));
     markStdinBroken();
     expectStaleEnter();

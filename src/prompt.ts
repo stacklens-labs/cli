@@ -86,19 +86,21 @@ function readLineSync(): string | null {
  * "Connect Stacklens to them? [Y/n]", with its default: every agent was connected and ~/.zshrc written without
  * consent (Mac QA 0.1.9). `stty` switches the terminal to "return what is there, even nothing" for the drain.
  */
-export type Drainer = () => void;
-let drainer: Drainer = discardTypeahead;
+export type Drainer = () => string | void;
+let drainer: Drainer = readTypeahead;
 /** Tests replace the drain. */
 export function setDrainer(d: Drainer | undefined): void {
-  drainer = d ?? discardTypeahead;
+  drainer = d ?? readTypeahead;
 }
 
-function discardTypeahead(): void {
-  if (!isatty(0)) return;
+/** What the terminal holds before the question: read without waiting, returned (not thrown away: see `collectTypedAhead`). */
+function readTypeahead(): string {
+  if (!isatty(0)) return "";
   const saved = spawnSync("stty", ["-g"], { stdio: [0, "pipe", "ignore"] });
   const mode = saved.status === 0 ? String(saved.stdout).trim() : "";
-  if (!mode) return;
-  if (spawnSync("stty", ["-icanon", "min", "0", "time", "0"], { stdio: [0, "ignore", "ignore"] }).status !== 0) return;
+  if (!mode) return "";
+  if (spawnSync("stty", ["-icanon", "min", "0", "time", "0"], { stdio: [0, "ignore", "ignore"] }).status !== 0) return "";
+  const got: Buffer[] = [];
   try {
     const buf = Buffer.alloc(256);
     for (let i = 0; i < 64; i++) {
@@ -109,29 +111,85 @@ function discardTypeahead(): void {
         break; // EAGAIN: nothing waiting
       }
       if (n <= 0) break;
+      got.push(Buffer.from(buf.subarray(0, n)));
     }
   } finally {
     spawnSync("stty", [mode], { stdio: [0, "ignore", "ignore"] });
   }
+  return Buffer.concat(got).toString("utf8");
 }
 
 /**
- * The same drain for the event-loop path, plus what the stream already pulled from the terminal. Mac QA 0.1.11 (4g.2,
- * 3 of 3): sign-in was approved before the Enter at "Press Enter" arrived, the sign-in's reader was closed, and that
- * Enter answered init's "Connect Stacklens to them? [Y/n]" with "yes": agents connected and ~/.zshrc written without
- * consent. Only a terminal is drained: answers piped in on stdin were typed ahead on purpose.
+ * Lines the person typed before the question that reads them (Mac QA 0.1.12, F2). A readline takes a whole chunk from
+ * the terminal and answers its question with the first line; the rest of the chunk went nowhere. "x⏎n⏎" pasted at
+ * "[Y/n]" got "Please answer y or n." and then waited forever, its "n" lost; "⏎" at "Press Enter" with "n⏎" right
+ * behind it lost the "n" inside the sign-in's reader. Every reader now hands such lines over here, and the next question
+ * takes them in order before it waits for the keyboard.
  */
-function discardPendingKeys(): void {
-  if (!isatty(0)) return;
-  drainer();
-  const s = process.stdin as NodeJS.ReadStream & { readableFlowing?: boolean | null; readableLength?: number };
-  if (s.readableFlowing !== true) while ((s.readableLength ?? 0) > 0 && s.read() !== null) { /* thrown away */ }
+const typedAhead: string[] = [];
+export function keepTypedAhead(line: string): void {
+  typedAhead.push(line);
 }
+/** Tests start each case from an empty queue. */
+export function forgetTypedAhead(): void {
+  typedAhead.length = 0;
+}
+
+/** Complete lines of `text`; an unfinished last line is dropped (it has no Enter, so it was never an answer). */
+function linesOf(text: string): string[] {
+  const parts = text.split(/\r\n|\r|\n/);
+  parts.pop();
+  return parts;
+}
+
+/**
+ * Before a FIRST question: gather what was typed ahead, then drop the bare Enters. A bare Enter typed before the
+ * question was meant for something else (the "Press Enter" line, a wait), and as an answer it would take the
+ * question's default, "yes" for init's "Connect Stacklens to them?" (Mac QA 0.1.9, 4g.2). A typed "n" or "y" is an
+ * answer the person meant, so it stays (Mac QA 0.1.12, F2).
+ */
+function collectTypedAhead(): void {
+  let text = drainer() ?? "";
+  // Only a terminal: answers piped in on stdin were typed ahead on purpose, bare Enters included.
+  if (!isatty(0)) {
+    typedAhead.push(...linesOf(text));
+    return;
+  }
+  const s = process.stdin as NodeJS.ReadStream & { readableFlowing?: boolean | null; readableLength?: number };
+  if (s.readableFlowing !== true) {
+    for (let chunk: unknown; (s.readableLength ?? 0) > 0 && (chunk = s.read()) !== null; ) text += String(chunk);
+  }
+  typedAhead.push(...linesOf(text));
+  let bare = false;
+  for (let i = typedAhead.length - 1; i >= 0; i--) {
+    if (!typedAhead[i]!.trim()) {
+      typedAhead.splice(i, 1);
+      bare = true;
+    }
+  }
+  // The stale Enter after an early sign-in arrived before the question and is gone: a later bare Enter is an answer.
+  if (bare) staleEnter = false;
+}
+
+/** The next typed-ahead line, shown after the question as if typed there. */
+function takeTypedAhead(question: string): Answer | null {
+  const text = typedAhead.shift();
+  if (text === undefined) return null;
+  process.stderr.write(`${question}${text}\n`);
+  return { kind: "answer", text };
+}
+
+/** A reader closes one tick after its answer, so the lines that came in the same chunk reach `typedAhead` first. */
+let closing: Promise<void> = Promise.resolve();
 
 /** The blocking fallback: the answer, or "unreadable" when even read() gets nothing. */
 function askSync(question: string, printed: boolean, drain = true): Answer {
-  // Only keys typed before the question is on screen are thrown away.
-  if (drain && !printed) drainer();
+  // Only keys typed before the question is on screen are gathered; the bare Enters among them are thrown away.
+  if (!printed) {
+    if (drain) collectTypedAhead();
+    const queued = takeTypedAhead(question);
+    if (queued) return queued;
+  }
   if (!printed) process.stderr.write(question);
   const text = syncReader();
   if (text === null) {
@@ -143,15 +201,24 @@ function askSync(question: string, printed: boolean, drain = true): Answer {
 
 /** `drain: false` for a question asked again: keys typed after "Please answer y or n." are the answer (CI of 0.1.12 on
  * macOS: the "n" typed right after the stale Enter was thrown away and the question waited forever). */
-export function ask(question: string, o: { drain?: boolean } = {}): Promise<Answer> {
+export async function ask(question: string, o: { drain?: boolean } = {}): Promise<Answer> {
+  await closing;
   if (stdinUnreadable()) {
-    if (readError) return Promise.resolve(askSync(question, false, o.drain !== false));
+    if (readError) return askSync(question, false, o.drain !== false);
+    const queued = takeTypedAhead(question);
+    if (queued) return queued;
     process.stderr.write(`${question}\n`);
-    return Promise.resolve({ kind: "unreadable" });
+    return { kind: "unreadable" };
   }
-  if (o.drain !== false) discardPendingKeys();
+  if (o.drain !== false) collectTypedAhead();
+  const queued = takeTypedAhead(question);
+  if (queued) return queued;
+  let closed!: () => void;
+  closing = new Promise<void>((r) => (closed = r));
   return new Promise<Answer>((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stderr });
+    // Lines after the answer, in the same chunk (a paste, fast typing): the next question's answers.
+    rl.on("line", keepTypedAhead);
     let done = false;
     const offCtrlC = exitOnCtrlC();
     const finish = (a: Answer) => {
@@ -161,7 +228,10 @@ export function ask(question: string, o: { drain?: boolean } = {}): Promise<Answ
       process.stdin.off("error", fail);
       process.off("SIGINT", interrupted);
       resolve(a);
-      rl.close();
+      setImmediate(() => {
+        rl.close();
+        closed();
+      });
     };
     // The event loop cannot read this terminal: the question is on screen, read the answer with read() instead.
     const fail = () => {
@@ -172,6 +242,7 @@ export function ask(question: string, o: { drain?: boolean } = {}): Promise<Answ
       process.stdin.off("error", fail);
       process.off("SIGINT", interrupted);
       rl.close();
+      closed();
       resolve(askSync(question, true));
     };
     process.stdin.once("error", fail);
@@ -186,6 +257,7 @@ export function ask(question: string, o: { drain?: boolean } = {}): Promise<Answ
       broken = true;
       process.stderr.write("\n");
       finish({ kind: "unreadable" });
+      closed();
     });
     rl.question(question, (text) => finish({ kind: "answer", text }));
   });

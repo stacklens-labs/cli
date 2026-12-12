@@ -145,13 +145,21 @@ function builtinHelpOut(ctx: Ctx, words: string[]): number {
 async function dispatch(ctx: Ctx, words: string[], rest: string[]): Promise<number> {
   const [w0, w1] = words;
   if (!w0) {
-    if (ctx.g.help) return ctx.g.json ? print(ctx, JSON.stringify(commandsJson(ctx.env), null, 2)) : print(ctx, rootHelp(ctx.term));
+    // Before --help: `stacklens serch --help` printed the whole help with 0 and no word on the typo (Mac QA 0.1.12, С5).
     if (rest.some((a) => !a.startsWith("-"))) {
       const word = rest.find((a) => !a.startsWith("-"))!;
       const options = [...new Set([...COMMANDS.map((x) => x.path[0]!), ...BUILTIN_WORDS])].filter((x) => !x.startsWith("_"));
-      const guess = didYouMean(word, options);
-      throw usageError(`Unknown command "${word}".`, guess ? `Did you mean \`stacklens ${guess}\`?` : "Run `stacklens --help` (agents: `stacklens commands --json`).");
+      const first = word.trim().split(/\s+/)[0]!;
+      // `stacklens "companies search"`: one quoted word that is a command written with its space.
+      const quoted = first !== word.trim() && options.includes(first);
+      const guess = quoted ? word.trim().replace(/\s+/g, " ") : didYouMean(word, options);
+      const help = ctx.g.help ? " --help" : "";
+      throw usageError(
+        `Unknown command "${word}".`,
+        guess ? `Did you mean \`stacklens ${guess}${help}\`${quoted ? " (without the quotes)" : ""}?` : "Run `stacklens --help` (agents: `stacklens commands --json`).",
+      );
     }
+    if (ctx.g.help) return ctx.g.json ? print(ctx, JSON.stringify(commandsJson(ctx.env), null, 2)) : print(ctx, rootHelp(ctx.term));
     if (ctx.g.json) return print(ctx, JSON.stringify(commandsJson(ctx.env), null, 2));
     if (!ctx.term.pretty) return print(ctx, rootHelp(ctx.term));
     return welcome(ctx);
@@ -383,11 +391,13 @@ async function welcome(ctx: Ctx): Promise<number> {
     who,
     "",
     c.bold(t, "Try"),
+    // Not signed in: `init` first, it signs in and connects the agents in one go (Mac QA 0.1.12, С9).
+    ...(a.apiKey ? [] : [`  ${c.cyan(t, "stacklens init")}  ${c.dim(t, "sign in and connect your AI agents")}`]),
     `  ${c.cyan(t, "stacklens search hubspot")}`,
     `  ${c.cyan(t, "stacklens companies search --country DE --uses software:salesforce-sales-cloud")}`,
     `  ${c.cyan(t, "stacklens products companies technology kubernetes --all -o csv")}`,
     `  ${c.cyan(t, "stacklens companies stack stripe")}`,
-    `  ${c.cyan(t, "stacklens init")}  ${c.dim(t, "connect your AI agents")}`,
+    ...(a.apiKey ? [`  ${c.cyan(t, "stacklens init")}  ${c.dim(t, "connect your AI agents")}`] : []),
     "",
     c.dim(t, "stacklens --help for everything"),
   ];

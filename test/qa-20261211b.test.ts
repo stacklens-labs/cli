@@ -25,7 +25,7 @@ const help = (path: string, columns = 100) => {
 describe("0.1.9 Mac QA round (TASK-4084)", () => {
   it("A: a key typed before a fallback question is thrown away, so it cannot answer that question", async () => {
     const order: string[] = [];
-    setDrainer(() => order.push("drain"));
+    setDrainer(() => { order.push("drain"); });
     setSyncReader(() => (order.push("read"), "n"));
     markStdinBroken();
     expect(await ask("Connect Stacklens to them? [Y/n] ")).toEqual({ kind: "answer", text: "n" });

@@ -14,7 +14,7 @@ import type { Ctx } from "./context.js";
 import { keySourceLabel } from "./config.js";
 import { CliError, EXIT, refusedKey, usageError } from "./errors.js";
 import { callTool, DOCS_MCP_URL, findDocsTool, findTool, type JsonSchema, type ToolDef } from "./mcp.js";
-import { creditsLine, formatOutput, pickFormat, shape, type Shaped } from "./output.js";
+import { creditsLine, formatOutput, pickFormat, shape, unknownSelected, type Shaped } from "./output.js";
 import { spinner } from "./ping.js";
 import { riskOf, type Risk } from "./risk.js";
 import { checkArgs, convertProp, kebab, looseValue, readJsonArg, schemaFlags, type PropFlag } from "./schema-flags.js";
@@ -460,6 +460,11 @@ export async function execute(ctx: Ctx, plan: Plan): Promise<number | void> {
   }
   if (plan.flow === "export" && plan.extra.save !== undefined) await save(ctx, payload, String(plan.extra.save));
   emit(ctx, shape(payload));
+  // What a table write did, in words: the table view hid `project_id` and `archived` in "more columns" (Mac QA 0.1.12, С7).
+  const said = !ctx.machine ? tableWriteLine(name, args, payload) : undefined;
+  if (said) ctx.err(c.green(ctx.term, said));
+  const reopen = !ctx.machine ? reopenLine(payload) : undefined;
+  if (reopen) ctx.err(c.dim(ctx.term, reopen));
   // A webhook's signing secret comes back this once (Mac QA 0.1.10: printed with no word that it will not again).
   const created = (payload.data ?? payload) as Record<string, unknown>;
   if (!ctx.machine && name === "stacklens_manage_webhooks" && args.action === "create" && typeof created?.secret === "string") {
@@ -545,12 +550,50 @@ async function save(ctx: Ctx, payload: Record<string, unknown>, path: string): P
   ctx.err(c.green(ctx.term, `Saved ${target}`));
 }
 
+/**
+ * A quote whose companies are also in `would_reopen_ids` (Mac QA 0.1.12, С4: stripe in both lists at 0 credits read as a
+ * contradiction). Reopened companies are a part of the unlock list: bought before, access expired, priced at the reopen rate.
+ */
+export function reopenLine(payload: Record<string, unknown>): string | undefined {
+  const d = (payload.data && typeof payload.data === "object" && !Array.isArray(payload.data) ? payload.data : payload) as Record<string, unknown>;
+  const ids = Array.isArray(d.would_reopen_ids) ? (d.would_reopen_ids as unknown[]).map(String) : [];
+  if (d.dry_run !== true || !ids.length) return undefined;
+  const shown = ids.slice(0, 5).join(", ") + (ids.length > 5 ? ` and ${ids.length - 5} more` : "");
+  return `Reopens ${shown}: your team bought ${ids.length === 1 ? "it" : "them"} before and access expired. Reopening is priced at the reopen rate, included in would_charge_credits.`;
+}
+
+/** One line on what `tables move|archive|unarchive|rename` changed, read from the row the server sent back. */
+export function tableWriteLine(name: string, args: Record<string, unknown>, payload: Record<string, unknown>): string | undefined {
+  if (name !== "stacklens_manage_tables") return undefined;
+  const d = payload.data ?? payload;
+  const row = (Array.isArray(d) ? d[0] : d) as Record<string, unknown> | undefined;
+  if (!row || typeof row !== "object") return undefined;
+  const title = typeof row.name === "string" && row.name ? `"${row.name}"` : "The table";
+  switch (args.action) {
+    case "move":
+      return row.project_id ? `${title} is now in project ${String(row.project_id)}.` : `${title} is now outside any project.`;
+    case "archive":
+      return `${title} is archived. Bring it back: stacklens tables unarchive ${String(row.id ?? args.table_id)}`;
+    case "unarchive":
+      return `${title} is back from the archive.`;
+    case "rename":
+      return `Renamed to ${title}.`;
+    default:
+      return undefined;
+  }
+}
+
 export function emit(ctx: Ctx, sh: Shaped): void {
   const fmt = pickFormat(ctx.g.output ?? (ctx.g.json ? "json" : undefined), ctx.term, ctx.g.out);
   const line = creditsLine(sh.meta, ctx.term);
   // Money is never hidden: the spent line prints even with --quiet. JSON-ish output carries it in _meta.
   if (line && (ctx.term.errTTY || !["json", "jsonl", "yaml"].includes(fmt))) ctx.err(line);
   const text = formatOutput(sh, { format: fmt, select: ctx.g.select, term: { ...ctx.term, color: ctx.g.out ? false : ctx.term.color } });
+  const missing = unknownSelected(sh, ctx.g.select);
+  if (missing.length) {
+    const known = sh.rows?.[0] ? Object.keys(sh.rows[0]).slice(0, 12).join(", ") : "";
+    ctx.err(c.yellow(ctx.term, `No result has ${missing.map((f) => `"${f}"`).join(", ")}: check the name in --select.${known ? ` Fields here: ${known}.` : ""}`));
+  }
   if (ctx.g.out) {
     writeFileSync(ctx.g.out, text + "\n");
     if (!ctx.term.quiet) ctx.err(c.dim(ctx.term, `Wrote ${ctx.g.out}`));

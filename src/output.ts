@@ -108,6 +108,20 @@ export function selectRows(rows: Record<string, unknown>[], select: string[]): R
   return rows.map((r) => Object.fromEntries(select.map((p) => [p, getPath(r, p)])));
 }
 
+/**
+ * Fields in `--select` that no row has (Mac QA 0.1.12, С2): `--select name,year_founded` printed an empty column, and a
+ * misspelt field looked like missing data. Null counts as present: the field exists, the value is unknown.
+ */
+export function unknownSelected(s: Shaped, select: string[] | undefined): string[] {
+  if (!select?.length) return [];
+  const rows = s.rows;
+  if (rows) {
+    if (!rows.length) return [];
+    return select.filter((p) => rows.every((r) => getPath(r, p) === undefined));
+  }
+  return select.filter((p) => getField(s.body, p) === undefined);
+}
+
 /** `%D1%8F…` slugs read as text on screen; the data keeps them encoded. */
 function readable(s: string): string {
   if (!/%[0-9A-Fa-f]{2}/.test(s)) return s;
@@ -118,18 +132,22 @@ function readable(s: string): string {
   }
 }
 
+/** "an HTML page "<title>"" for a string that is a web page (with any "405: " lead kept); undefined otherwise. */
+export function htmlSummary(v: string): string | undefined {
+  if (!/^\s*(?:[^<]{0,80}:\s*)?<(?:!doctype html|html|head|body)\b/i.test(v)) return undefined;
+  const title = /<title[^>]*>([^<]{1,80})<\/title>/i.exec(v)?.[1]?.trim();
+  const lead = v.slice(0, v.indexOf("<")).replace(/[:\s]+$/, "").trim();
+  return [lead, `an HTML page${title ? ` "${title}"` : ""}`].filter(Boolean).join(": ");
+}
+
 /** Short human form of any value, for table cells. */
 export function summarize(v: unknown, max = 60): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "string") {
     // A webhook endpoint that answered with a web page: the cell names it instead of printing its markup
     // (Mac QA 0.1.11: `webhooks deliveries` showed "<!doctype html><html…" in the error column). JSON keeps the body.
-    const html = /^\s*(?:[^<]{0,80}:\s*)?<(?:!doctype html|html|head|body)\b/i.exec(v);
-    if (html) {
-      const title = /<title[^>]*>([^<]{1,80})<\/title>/i.exec(v)?.[1]?.trim();
-      const lead = v.slice(0, v.indexOf("<")).replace(/[:\s]+$/, "").trim();
-      return [lead, `an HTML page${title ? ` "${title}"` : ""}`].filter(Boolean).join(": ");
-    }
+    const html = htmlSummary(v);
+    if (html !== undefined) return html;
     return readable(v.replace(/\s+/g, " "));
   }
   if (typeof v === "number") {
@@ -183,7 +201,7 @@ function pickName(x: unknown): string | undefined {
 // "heading" right after "title": every hit of one docs page shares the title, the heading is what tells them apart
 // (Mac QA 0.1.7: at 60 columns `docs search` showed eight identical "Rate limits /api/rate-limits api" rows).
 const PRIORITY = [
-  "name", "company_name", "title", "heading", "product_name", "slug", "company_slug", "catalog_type", "value", "count", "hq_country", "industry", "employee_count", "category_l1", "vendor_name", "company_count",
+  "name", "company_name", "company", "title", "heading", "product_name", "slug", "company_slug", "catalog_type", "value", "count", "hq_country", "industry", "employee_count", "category_l1", "vendor_name", "company_count",
   // A price is what a quote is asked for: it leads, the token follows (QA 0.1.6: the price sat in "20 more columns").
   "credits_required", "would_charge_credits", "unique_company_count", "already_unlocked_count", "balance", "balance_after",
 ];
@@ -336,7 +354,9 @@ export function csvCell(v: unknown): string {
         ? v.join("; ")
         : typeof v === "object"
           ? JSON.stringify(v)
-          : String(v);
+          : typeof v === "string"
+            ? (htmlSummary(v) ?? v) // a spreadsheet cell, not a web page (Mac QA 0.1.12, С8); JSON keeps the body
+            : String(v);
   const formula = /^[=+\-@\t]/.test(s) && !/^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(s);
   return /[",\n\r]/.test(s) || formula ? `"${(formula ? "'" : "") + s.replace(/"/g, '""')}"` : s;
 }
@@ -396,6 +416,35 @@ export interface FormatOptions {
  * reads CLI JSON runs CLI commands; Mac QA 0.1.10 and 0.1.11 found `"next": {"tool": "stacklens_list_tables"}` with
  * nothing to type. The tool and its args stay for an agent that holds the MCP door too.
  */
+/**
+ * The CLI command for a `next` the server wrote as a REST path (Mac QA 0.1.12, F3): `lists create` answered
+ * `"next": "/v1/company-lists/<id>"`, a path a person cannot type. Only reads with a CLI twin are mapped.
+ */
+export function commandForRestPath(path: string): string | undefined {
+  const m = /^\/v1\/([a-z-]+)(?:\/([^/?#]+))?(?:\?([^#]*))?$/.exec(path);
+  if (!m) return undefined;
+  const [, kind, id, query] = m;
+  const q = new URLSearchParams(query ?? "");
+  const one = id ? decodeURIComponent(id) : undefined;
+  if (kind === "company-lists" && one) return `stacklens lists get ${one}`;
+  if (kind === "companies" && one) return commandForHint({ tool: "stacklens_get_company", args: { company_slug: one } });
+  if (kind === "tables" && one) return commandForHint({ tool: "stacklens_read_table", args: { table_id: one } });
+  if (kind === "tables" && !one) {
+    const project = q.get("project_id");
+    return commandForHint({ tool: "stacklens_list_tables", args: project ? { project_id: project } : {} });
+  }
+  return undefined;
+}
+
+/** `next_command` beside a `next` that is a REST path, in every format: the path stays as the server wrote it. */
+export function withNextCommand(v: unknown): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const o = v as Record<string, unknown>;
+  if (typeof o.next !== "string" || o.next_command !== undefined) return v;
+  const cmd = commandForRestPath(o.next);
+  return cmd ? { ...o, next_command: cmd } : v;
+}
+
 export function withCommands(v: unknown, depth = 0): unknown {
   if (depth > 4 || v === null || typeof v !== "object") return v;
   if (Array.isArray(v)) return v.map((x) => withCommands(x, depth + 1));
@@ -411,7 +460,8 @@ export function withCommands(v: unknown, depth = 0): unknown {
 
 /** The text to print for an answer. */
 export function formatOutput(s0: Shaped, o: FormatOptions): string {
-  const s: Shaped = o.format === "json" || o.format === "jsonl" || o.format === "yaml" ? { ...s0, body: withCommands(s0.body), rows: s0.rows ? (withCommands(s0.rows) as typeof s0.rows) : s0.rows } : s0;
+  const s1: Shaped = { ...s0, body: withNextCommand(s0.body), rows: s0.rows ? (s0.rows.map(withNextCommand) as typeof s0.rows) : s0.rows };
+  const s: Shaped = o.format === "json" || o.format === "jsonl" || o.format === "yaml" ? { ...s1, body: withCommands(s1.body), rows: s1.rows ? (withCommands(s1.rows) as typeof s1.rows) : s1.rows } : s1;
   const sel = o.select?.length ? o.select : undefined;
   let rows = s.rows;
   if (sel && rows) rows = selectRows(rows, sel);

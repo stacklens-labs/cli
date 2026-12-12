@@ -151,6 +151,24 @@ wrote = os.path.exists(os.path.join(home, ".cursor", "mcp.json")) or (os.path.ex
 report("init-dev-tty", code == 0 and os.path.exists(MARK) and "Skipped" in screen and not wrote,
        f"{screen}\n[exit={code} browser_opened={os.path.exists(MARK)} wrote_files={wrote}]")
 
+# 5. Typed ahead in one chunk (Mac QA 0.1.12, F2): "x⏎n⏎" at "[Y/n]" is "Please answer y or n." and then "n", not a
+#    question waiting forever with the "n" lost.
+def init_flow(name, steps):
+    if os.path.exists(MARK):
+        os.remove(MARK)
+    home = tempfile.mkdtemp(dir=WORK)
+    os.makedirs(os.path.join(home, ".cursor"))
+    screen, code, _ = run(f"exec {BIN} init < /dev/tty", home, steps, timeout=30)
+    rc = os.path.join(home, ".zshrc")
+    wrote = os.path.exists(os.path.join(home, ".cursor", "mcp.json")) or (os.path.exists(rc) and "stacklens" in open(rc).read())
+    report(name, code == 0 and "Skipped" in screen and not wrote, f"{screen}\n[exit={code} wrote_files={wrote}]")
+
+
+init_flow("init-typeahead-x-then-n", [("Press Enter", b"\r", 0.3), ("[Y/n]", b"x\rn\r", 0.3)])
+# 6. "⏎" at "Press Enter" and "n⏎" right behind it, before the question exists (F2, second form): the sign-in's reader
+#    swallowed the "n" and the agents were connected.
+init_flow("init-typeahead-n-during-sign-in", [("Press Enter", b"\r", 0.3), ("Waiting for approval", b"n\r", 0.05)])
+
 # 2. Ctrl+C the moment the code appears, four times: 130 within 3 s each time.
 for n in range(4):
     if os.path.exists(MARK):

@@ -12,7 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { exitOnCtrlC, expectStaleEnter, interrupted, markStdinBroken } from "./prompt.js";
+import { exitOnCtrlC, expectStaleEnter, interrupted, keepTypedAhead, markStdinBroken } from "./prompt.js";
 import { pollForGrant, requestDeviceCode, revokeOwnKey, type DeviceCode, type DeviceGrant, type RevokeOutcome } from "./auth.js";
 import {
   configPath, deletePending, deleteProfile, keySourceLabel, maskKey, readConfig, readPending, saveProfile, writeConfig, writePending, type ResolvedAuth,
@@ -361,6 +361,9 @@ async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Pr
   if (browserOk) {
     rl = createInterface({ input: process.stdin, output: process.stderr });
     rl.on("SIGINT", interrupted);
+    // Lines typed after the Enter, while the sign-in still waits, belong to the next question (init's "[Y/n]"): this
+    // reader stays open until polling ends and used to swallow them (Mac QA 0.1.12, F2: "⏎n⏎" connected the agents).
+    rl.on("line", keepTypedAhead);
     offCtrlC = exitOnCtrlC();
     // The interface stays open after Enter: closing it let a Ctrl+C typed right after Enter fall between readline
     // and the process (Mac QA 0.1.7: the process hung, or later ended with 0 instead of 130). It closes when polling ends.
@@ -452,7 +455,10 @@ export async function logout(ctx: Ctx, rest: string[]): Promise<number> {
   const why: Record<string, string> = {
     default_key: "It is your team's default key, which is regenerated in the app, not revoked.",
     unsupported: "This server cannot revoke a key from the terminal yet.",
-    unreachable: `The server could not be reached${revoke.detail ? ` (${revoke.detail})` : ""}, so the key may still work.`,
+    // "Could not be reached (the server answered 501)" said two opposite things (Mac QA 0.1.12, С6).
+    unreachable: /^the server answered (\d+)/.test(revoke.detail ?? "")
+      ? `The server did not revoke the key (it answered ${/(\d+)/.exec(revoke.detail!)![1]}), so the key may still work.`
+      : `The server could not be reached${revoke.detail ? ` (${revoke.detail})` : ""}, so the key may still work.`,
   };
   const r = {
     logged_out: had,
