@@ -158,6 +158,17 @@ for n in range(4):
     report(f"ctrl-c-at-code-{n + 1}", code == 130,  # not the bare signal: expect read that as exit 0 (Mac QA 0.1.10)
            f"{screen}\n[exit={code} after {secs:.1f}s]")
 
+# 4. Approved before the Enter at "Press Enter" arrived: that Enter waits in the terminal and must not answer init's
+#    "Connect Stacklens to them? [Y/n]", already on screen by then (Mac QA 0.1.11, 4g.2, 3 of 3). The key comes at the
+#    first poll (~1 s), the Enter at 2 s, then "n".
+open(MARK, "w").close()
+home = tempfile.mkdtemp(dir=WORK)
+os.makedirs(os.path.join(home, ".cursor"))
+screen, code, _ = run(f"exec {BIN} init < /dev/tty", home, [("Press Enter", b"\r", 2.0), ("[Y/n]", b"n\r", 0.3)], timeout=30)
+rc = os.path.join(home, ".zshrc")
+wrote = os.path.exists(os.path.join(home, ".cursor", "mcp.json")) or (os.path.exists(rc) and "stacklens" in open(rc).read())
+report("init-enter-after-approval", code == 0 and "Skipped" in screen and not wrote, f"{screen}\n[exit={code} wrote_files={wrote}]")
+
 # 3. doctor against a server that is not Stacklens: not exit 0.
 home = tempfile.mkdtemp(dir=WORK)
 screen, code, _ = run(f"STACKLENS_API_URL={API}/nothing STACKLENS_API_KEY=sl_x exec {BIN} doctor", home, [], timeout=20)

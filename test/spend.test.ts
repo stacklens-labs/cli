@@ -136,7 +136,8 @@ describe("spending", () => {
     const e = JSON.parse(r.out).error;
     expect(e).toMatchObject({ code: "company_not_found", message: "No company nope.", request_id: "req_9", exit_code: 2 });
     expect(e.next_step).toMatch(/companies search/);
-    expect(e.next_step).toMatch(/req_9/);
+    expect(e.next_step).not.toMatch(/Request id/);
+    expect(e.request_id).toBe("req_9"); // the id has its own field (Mac QA 0.1.11)
   });
   it("in a terminal the same error is text on stderr, stdout stays empty", async () => {
     const r = await run(["companies", "get", "nope"], {

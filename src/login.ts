@@ -12,7 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { exitOnCtrlC, interrupted, markStdinBroken } from "./prompt.js";
+import { exitOnCtrlC, expectStaleEnter, interrupted, markStdinBroken } from "./prompt.js";
 import { pollForGrant, requestDeviceCode, revokeOwnKey, type DeviceCode, type DeviceGrant, type RevokeOutcome } from "./auth.js";
 import {
   configPath, deletePending, deleteProfile, keySourceLabel, maskKey, readConfig, readPending, saveProfile, writeConfig, writePending, type ResolvedAuth,
@@ -408,6 +408,8 @@ async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Pr
         // Said once: the wait is the server's, not a hang. Approving in the browser meanwhile still works.
         if (st === "rate_limited" && !told && !ctx.machine) {
           told = true;
+          // "Press Enter to open the browser… " has no line end yet: the notice starts its own line (Mac QA 0.1.11, 4f.4).
+          if (rl && !entered) process.stderr.write("\n");
           ctx.err(c.dim(t, `The server asks to slow down. Checking again in ${i} s; approving in the browser still works.`));
         }
       },
@@ -419,7 +421,10 @@ async function loginFlow(ctx: Ctx, mode: "login" | "signup", rest: string[]): Pr
     // Approved while "Press Enter…" still waits: end that line, or "You're in." is glued to it (QA 10.12).
     if (rl) {
       rl.close();
-      if (!entered) process.stderr.write("\n");
+      if (!entered) {
+        process.stderr.write("\n");
+        expectStaleEnter();
+      }
     }
     s.stop();
   }

@@ -122,7 +122,7 @@ export async function requestDeviceCode(base: string, mode: "login" | "signup", 
     const min = Math.max(1, Math.ceil((retryAfter ?? 300) / 60));
     throw new CliError("Too many sign-in attempts from this network.", EXIT.refused, `Try again in ${min > 1 ? `${min} minutes` : "a minute"}.`, undefined, undefined, "rate_limited", { retry_after: retryAfter ?? null });
   }
-  if (status === 404) {
+  if (status === 404 || status === 405) {
     throw new CliError(
       "This server does not offer terminal sign-in yet.",
       EXIT.server,

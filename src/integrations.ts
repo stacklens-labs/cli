@@ -170,10 +170,10 @@ export function applyInstall(p: InstallPlan): string {
     if (r.error) throw new CliError(`Could not run \`${p.command[0]}\` (${(r.error as NodeJS.ErrnoException).code}).`, EXIT.internal, "Is Claude Code installed? Or use --project, or --print and add it yourself.");
     if (r.status !== 0) {
       const msg = (r.stderr || r.stdout).trim();
-      if (/already exists/i.test(msg)) return "Claude Code (user scope, already configured)";
+      if (/already exists/i.test(msg)) return "~/.claude.json (user scope, already configured)";
       throw new CliError(`\`claude mcp add-json\` failed: ${msg}`, EXIT.internal, "To replace it: claude mcp remove stacklens -s user");
     }
-    return "Claude Code (user scope)";
+    return "~/.claude.json (user scope, through `claude mcp add`)";
   }
   const file = p.file!;
   mkdirSync(dirname(file), { recursive: true });

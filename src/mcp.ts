@@ -109,9 +109,13 @@ export async function rpc(o: RpcOptions, method: string, params?: unknown): Prom
   // A non-2xx without a JSON-RPC error (a proxy page, `{}` from something that is not our server) is the status
   // itself; passing it on as a result ended in an empty "Error:" (QA 10.12).
   const rpcError = json && json.error && typeof json.error === "object" && typeof json.error.message === "string" ? json.error : null;
-  // A 404 means the address is not a Stacklens API (Mac QA 0.1.10: "Server answered 404." said nothing to do).
-  if (res.status === 404 && !rpcError) {
-    throw new CliError(`${new URL(o.url).origin} does not answer like the Stacklens API (404).`, EXIT.server, "Check STACKLENS_API_URL if you set it, or run `stacklens doctor`.");
+  // A 4xx without a JSON-RPC error, or a success that is not JSON, means the address is not a Stacklens API: our server
+  // answers every POST to /api/mcp with JSON. Mac QA 0.1.10 saw "Server answered 404.", QA 0.1.11 the same for 405
+  // (example.com refuses POST): neither said what to do, and "Retry later" was wrong. 408 and 429 are waits, not
+  // a foreign server; a 5xx may be our own server down behind the proxy, so it keeps "Retry later".
+  const foreign = !rpcError && ((res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) || (res.ok && !json));
+  if (foreign) {
+    throw new CliError(`${new URL(o.url).origin} does not answer like the Stacklens API (${res.status}).`, EXIT.server, "Check STACKLENS_API_URL if you set it, or run `stacklens doctor`.");
   }
   if (!res.ok && !rpcError) throw new CliError(`Server answered ${res.status}.`, EXIT.server, "Retry later, or run `stacklens doctor`.");
   if (!json) throw new CliError("Server sent something that is not JSON.", EXIT.server);

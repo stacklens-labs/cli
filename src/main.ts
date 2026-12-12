@@ -110,7 +110,7 @@ function report(e: unknown, ctx: Ctx | undefined, argv: string[], over: Partial<
   const ce = new CliError(
     message,
     raw.exitCode,
-    raw.hint ? dropRepeatedHint(message, humanizeToolNames(raw.hint)) : undefined,
+    raw.hint ? (machine ? nextStepOnly(humanizeToolNames(raw.hint)) : dropRepeatedHint(message, humanizeToolNames(raw.hint))) : undefined,
     raw.apiCode,
     raw.details,
     raw.cliCode,
@@ -401,6 +401,16 @@ export { GROUP_SUMMARY };
  * A hint line whose command the message already names is said twice (QA 0.1.6: `companies get no-such` told to run
  * `stacklens companies search` in the message and again in the hint). Such lines go; the request id stays.
  */
+/**
+ * An agent reads `next_step` as the thing to do: it keeps the advice even when the message says it too, and it never
+ * is the request id alone (Mac QA 0.1.10 and 0.1.11: `companies get <missing>` gave "next_step": "Request id: req_…").
+ * The id stays in its own field, `request_id`.
+ */
+export function nextStepOnly(hint: string): string | undefined {
+  const lines = hint.split("\n").filter((l) => l.trim() && !/^Request id: /.test(l));
+  return lines.length ? lines.join("\n") : undefined;
+}
+
 export function dropRepeatedHint(message: string, hint: string): string | undefined {
   const lines = hint.split("\n").filter((l) => {
     const cmd = /`(stacklens [^`<]+?)\s*(?:<[^`]*>)?`/.exec(l)?.[1]?.trim();

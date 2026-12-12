@@ -115,6 +115,19 @@ function discardTypeahead(): void {
   }
 }
 
+/**
+ * The same drain for the event-loop path, plus what the stream already pulled from the terminal. Mac QA 0.1.11 (4g.2,
+ * 3 of 3): sign-in was approved before the Enter at "Press Enter" arrived, the sign-in's reader was closed, and that
+ * Enter answered init's "Connect Stacklens to them? [Y/n]" with "yes": agents connected and ~/.zshrc written without
+ * consent. Only a terminal is drained: answers piped in on stdin were typed ahead on purpose.
+ */
+function discardPendingKeys(): void {
+  if (!isatty(0)) return;
+  drainer();
+  const s = process.stdin as NodeJS.ReadStream & { readableFlowing?: boolean | null; readableLength?: number };
+  if (s.readableFlowing !== true) while ((s.readableLength ?? 0) > 0 && s.read() !== null) { /* thrown away */ }
+}
+
 /** The blocking fallback: the answer, or "unreadable" when even read() gets nothing. */
 function askSync(question: string, printed: boolean): Answer {
   drainer();
@@ -133,6 +146,7 @@ export function ask(question: string): Promise<Answer> {
     process.stderr.write(`${question}\n`);
     return Promise.resolve({ kind: "unreadable" });
   }
+  discardPendingKeys();
   return new Promise<Answer>((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stderr });
     let done = false;
@@ -224,6 +238,18 @@ export function rerunOnOwnTerminal(o: { force?: boolean } = {}): number | null {
   }
 }
 
+/**
+ * Sign-in was approved (on a phone, in another window) while "Press Enter to open the browser…" still waited. The
+ * Enter the person was about to press for THAT line then lands on the next question, init's "Connect Stacklens to
+ * them? [Y/n]", already on screen, and took its default: agents connected, ~/.zshrc written, no consent (Mac QA 0.1.11,
+ * 4g.2, 3 of 3 at 300 and 1500 ms). Draining cannot tell it from an answer, since it arrives after the question. So the
+ * first bare Enter after such a sign-in is not an answer: the question is asked again.
+ */
+let staleEnter = false;
+export function expectStaleEnter(on = true): void {
+  staleEnter = on;
+}
+
 const YES = /^(y|yes|ja|si|sí|oui|д|да)$/i;
 const NO = /^(n|no|nein|non|н|нет)$/i;
 
@@ -241,6 +267,12 @@ export async function askYesNo(question: string, defaultYes: boolean, onUnreadab
       return typeof own === "boolean" ? own : defaultYes;
     }
     const t = a.text.trim();
+    if (!t && staleEnter) {
+      staleEnter = false;
+      process.stderr.write(`  Please answer y or n.\n`);
+      continue;
+    }
+    staleEnter = false;
     if (!t) return defaultYes;
     if (YES.test(t)) return true;
     if (NO.test(t)) return false;

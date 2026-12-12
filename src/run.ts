@@ -175,10 +175,12 @@ async function consent(ctx: Ctx, what: string, o: ConsentOpts = {}): Promise<voi
   if (o.spend && ctx.g.maxCredits !== undefined) return; // budget() already held the price under the cap
   if (!ctx.interactive) {
     const flags = o.spend ? "--yes, or --max-credits N to allow up to N credits" : "--yes";
+    // At a terminal only -o json made this run machine mode: the way to be asked is to drop it (Mac QA 0.1.11).
+    const askable = ctx.term.isTTY && !ctx.g.json && ctx.g.output === "json" && process.stdin.isTTY;
     throw new CliError(
       `${what} Not confirmed: this run cannot ask.`,
       EXIT.refused,
-      o.nextStep ?? `Repeat with ${flags}.`,
+      o.nextStep ?? `Repeat with ${flags}${askable ? ", or without -o json to be asked" : ""}.`,
       undefined,
       undefined,
       "confirmation_required",

@@ -65,7 +65,7 @@ export async function doctor(ctx: Ctx): Promise<{ checks: Check[]; ok: boolean }
       // Only a refused key is fixed by signing in again; a server that is not Stacklens (404) or is down is not
       // (Mac QA 0.1.9: "Server answered 404. → Run stacklens login").
       const refused = e instanceof CliError && e.exitCode === EXIT.auth;
-      const serverDown = checks.some((x) => x.name === "network" && x.status === "fail");
+      const serverDown = checks.some((x) => x.name === "network" && x.status === "fail") || /does not answer like the Stacklens API/.test((e as Error).message);
       checks.push({
         name: "auth",
         status: "fail",

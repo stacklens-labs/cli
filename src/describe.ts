@@ -15,7 +15,7 @@ import { VERSION } from "./version.js";
 
 export const GLOBAL_FLAG_DOCS: Array<{ name: string; type: string; description: string; short?: string }> = [
   { name: "json", type: "boolean", description: "Machine mode: JSON on stdout (errors too), never a prompt. The default when stdout is not a terminal." },
-  { name: "output", short: "o", type: "string", description: "table | json | jsonl | csv | yaml" },
+  { name: "output", short: "o", type: "string", description: "table | json | jsonl | csv | yaml. json is machine mode, as --json: it never asks, so a confirmation needs --yes" },
   { name: "select", type: "string", description: "Only these fields, comma-separated (a.b for nested)" },
   { name: "out", type: "string", description: "Write the output to a file (format from the extension)" },
   { name: "input", type: "string", description: "Tool arguments as a JSON object: inline, @file or - (stdin). Flags win." },

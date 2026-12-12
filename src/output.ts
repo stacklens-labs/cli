@@ -121,7 +121,17 @@ function readable(s: string): string {
 /** Short human form of any value, for table cells. */
 export function summarize(v: unknown, max = 60): string {
   if (v === null || v === undefined) return "";
-  if (typeof v === "string") return readable(v.replace(/\s+/g, " "));
+  if (typeof v === "string") {
+    // A webhook endpoint that answered with a web page: the cell names it instead of printing its markup
+    // (Mac QA 0.1.11: `webhooks deliveries` showed "<!doctype html><html…" in the error column). JSON keeps the body.
+    const html = /^\s*(?:[^<]{0,80}:\s*)?<(?:!doctype html|html|head|body)\b/i.exec(v);
+    if (html) {
+      const title = /<title[^>]*>([^<]{1,80})<\/title>/i.exec(v)?.[1]?.trim();
+      const lead = v.slice(0, v.indexOf("<")).replace(/[:\s]+$/, "").trim();
+      return [lead, `an HTML page${title ? ` "${title}"` : ""}`].filter(Boolean).join(": ");
+    }
+    return readable(v.replace(/\s+/g, " "));
+  }
   if (typeof v === "number") {
     // Thousands get separators from 1 000 (Mac QA 0.1.7: "1285" beside "7,122"); a year (founded 1998) stays a year.
     if (Number.isInteger(v)) return Math.abs(v) >= 1000 && !(v >= 1900 && v <= 2100) ? v.toLocaleString("en-US") : String(v);
@@ -151,9 +161,10 @@ export function summarize(v: unknown, max = 60): string {
     const name = pickName(v);
     if (name) return name;
     const keys = Object.keys(v as object);
+    // Empty values say nothing: `whoami` printed "limit=" (Mac QA 0.1.11).
     const scalars = keys.filter((k) => {
       const x = (v as Record<string, unknown>)[k];
-      return x === null || typeof x !== "object";
+      return x !== null && x !== undefined && x !== "" && typeof x !== "object";
     });
     if (scalars.length && scalars.length <= 3) return scalars.map((k) => `${k}=${summarize((v as Record<string, unknown>)[k])}`).join(" ");
     // The keys name what is inside (a detector's filters per source); braces read as code in a table (Mac QA 0.1.7).
@@ -222,6 +233,23 @@ export function columnsOf(rows: Record<string, unknown>[]): string[] {
   return [...seen].sort((a, b) => score(a) - score(b));
 }
 
+/** A column name in lines of at most `w`, broken after "_"; at most three lines, the last one cut if it must be. */
+export function headerLines(name: string, w: number): string[] {
+  if (displayWidth(name) <= w) return [name];
+  const parts = name.split(/(?<=_)/);
+  const lines: string[] = [];
+  let cur = "";
+  for (const p of parts) {
+    if (cur && displayWidth(cur + p) > w) {
+      lines.push(cur);
+      cur = p;
+    } else cur += p;
+  }
+  if (cur) lines.push(cur);
+  if (lines.length > 3) lines.splice(2, lines.length - 2, lines.slice(2).join(""));
+  return lines;
+}
+
 /** Aligned table cut to the terminal width. Columns that do not fit are dropped and named. */
 export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: string[]): string {
   if (!rows.length) return c.dim(t, "No results.");
@@ -260,7 +288,12 @@ export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: 
       })
       .join(" ".repeat(gap))
       .replace(/\s+$/, "");
-  const out = [line(cols, true), ...cells.map((r) => line(r, false))];
+  // A header narrower than its name wraps at "_" onto a second (and third) line instead of losing its end
+  // (Mac QA 0.1.10 and 0.1.11: five selected columns at 80 showed "revenue_fisca…", "funding_last_r…").
+  const heads = cols.map((k, i) => headerLines(k, widths[i]!));
+  const depth = Math.max(1, ...kept.map((i) => heads[i]!.length));
+  const headRows = Array.from({ length: depth }, (_, l) => line(heads.map((h) => h[l] ?? ""), true));
+  const out = [...headRows, ...cells.map((r) => line(r, false))];
   if (dropped.length) {
     // "and N more", not ", …": the sentence ends with its own period (Mac QA 0.1.8: "…, hq_city, ….").
     const named = dropped.slice(0, 5).join(", ") + (dropped.length > 5 ? ` and ${dropped.length - 5} more` : "");
@@ -270,9 +303,13 @@ export function renderTable(rows: Record<string, unknown>[], t: Term, columns?: 
   return out.join("\n");
 }
 
+const RECORD_NOISY = new Set(["semantics", "links", "_links"]);
+
 /** One record as `key  value` lines; nested arrays of records summarised. */
 export function renderRecord(obj: Record<string, unknown>, t: Term, indent = ""): string {
-  const keys = Object.keys(obj).filter((k) => obj[k] !== null && obj[k] !== undefined && !(Array.isArray(obj[k]) && (obj[k] as unknown[]).length === 0));
+  // `semantics` is a note for an agent; a person reads it in --json (Mac QA 0.1.11: `lists
+  // create` printed a whole `semantics` block of cut lines).
+  const keys = Object.keys(obj).filter((k) => obj[k] !== null && obj[k] !== undefined && !RECORD_NOISY.has(k) && !(Array.isArray(obj[k]) && (obj[k] as unknown[]).length === 0));
   const w = Math.min(28, Math.max(0, ...keys.map((k) => k.length)));
   const lines: string[] = [];
   for (const k of keys) {
@@ -354,8 +391,27 @@ export interface FormatOptions {
   term: Term;
 }
 
+/**
+ * A `{tool, args}` hint (`next`, `actions.*`) in machine output also carries the CLI command that does it. Whoever
+ * reads CLI JSON runs CLI commands; Mac QA 0.1.10 and 0.1.11 found `"next": {"tool": "stacklens_list_tables"}` with
+ * nothing to type. The tool and its args stay for an agent that holds the MCP door too.
+ */
+export function withCommands(v: unknown, depth = 0): unknown {
+  if (depth > 4 || v === null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map((x) => withCommands(x, depth + 1));
+  const o = v as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (typeof o.tool === "string" && o.tool.startsWith("stacklens_") && (o.args === undefined || (o.args && typeof o.args === "object")) && o.command === undefined) {
+    const cmd = commandForHint(o as { tool: string; args?: Record<string, unknown> });
+    if (cmd) out.command = cmd;
+  }
+  for (const [k, x] of Object.entries(o)) out[k] = withCommands(x, depth + 1);
+  return out;
+}
+
 /** The text to print for an answer. */
-export function formatOutput(s: Shaped, o: FormatOptions): string {
+export function formatOutput(s0: Shaped, o: FormatOptions): string {
+  const s: Shaped = o.format === "json" || o.format === "jsonl" || o.format === "yaml" ? { ...s0, body: withCommands(s0.body), rows: s0.rows ? (withCommands(s0.rows) as typeof s0.rows) : s0.rows } : s0;
   const sel = o.select?.length ? o.select : undefined;
   let rows = s.rows;
   if (sel && rows) rows = selectRows(rows, sel);
