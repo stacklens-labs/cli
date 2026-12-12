@@ -129,8 +129,9 @@ function discardPendingKeys(): void {
 }
 
 /** The blocking fallback: the answer, or "unreadable" when even read() gets nothing. */
-function askSync(question: string, printed: boolean): Answer {
-  drainer();
+function askSync(question: string, printed: boolean, drain = true): Answer {
+  // Only keys typed before the question is on screen are thrown away.
+  if (drain && !printed) drainer();
   if (!printed) process.stderr.write(question);
   const text = syncReader();
   if (text === null) {
@@ -140,13 +141,15 @@ function askSync(question: string, printed: boolean): Answer {
   return { kind: "answer", text };
 }
 
-export function ask(question: string): Promise<Answer> {
+/** `drain: false` for a question asked again: keys typed after "Please answer y or n." are the answer (CI of 0.1.12 on
+ * macOS: the "n" typed right after the stale Enter was thrown away and the question waited forever). */
+export function ask(question: string, o: { drain?: boolean } = {}): Promise<Answer> {
   if (stdinUnreadable()) {
-    if (readError) return Promise.resolve(askSync(question, false));
+    if (readError) return Promise.resolve(askSync(question, false, o.drain !== false));
     process.stderr.write(`${question}\n`);
     return Promise.resolve({ kind: "unreadable" });
   }
-  discardPendingKeys();
+  if (o.drain !== false) discardPendingKeys();
   return new Promise<Answer>((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stderr });
     let done = false;
@@ -261,7 +264,7 @@ const NO = /^(n|no|nein|non|н|нет)$/i;
 export async function askYesNo(question: string, defaultYes: boolean, onUnreadable?: () => boolean | void): Promise<boolean> {
   const hint = defaultYes ? "[Y/n]" : "[y/N]";
   for (let i = 0; i < 3; i++) {
-    const a = await ask(`${question} ${hint} `);
+    const a = await ask(`${question} ${hint} `, { drain: i === 0 });
     if (a.kind === "unreadable") {
       const own = onUnreadable?.();
       return typeof own === "boolean" ? own : defaultYes;

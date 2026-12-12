@@ -2,14 +2,21 @@
  * Mac QA round 6 (stacklens 0.1.11, 12.12.2026, TASK-4084). The Enter that answered init's question after an early
  * approval is pinned in a real terminal: scripts/tty-flows.py, flow "init-enter-after-approval".
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setCurrentCommand } from "../src/commands.js";
 import { nextStepOnly } from "../src/main.js";
 import { headerLines, renderRecord, renderTable, summarize, withCommands } from "../src/output.js";
 import { stripAnsi } from "../src/term.js";
+import { askYesNo, expectStaleEnter, markStdinBroken, setDrainer, setSyncReader } from "../src/prompt.js";
 import { run, tmpEnv, ttyTerm } from "./helpers.js";
 
-afterEach(() => setCurrentCommand(undefined));
+afterEach(() => {
+  setCurrentCommand(undefined);
+  setDrainer(undefined);
+  setSyncReader(undefined);
+  expectStaleEnter(false);
+  vi.restoreAllMocks();
+});
 const key = () => tmpEnv({ STACKLENS_API_KEY: "sl_envenvenvenvenvenv" });
 const answer = (status: number, body = "", type = "text/html") =>
   (async () => new Response(body, { status, headers: { "content-type": type } })) as unknown as typeof fetch;
@@ -60,5 +67,26 @@ describe("0.1.11 Mac QA round (TASK-4084)", () => {
     const s = stripAnsi(renderRecord({ id: "l1", name: "Targets", semantics: { rows: "long explanation" } }, ttyTerm()));
     expect(s).toContain("Targets");
     expect(s).not.toContain("semantics");
+  });
+
+  it("4g.2: after an early approval the first bare Enter is not 'yes'; the answer typed after it is kept", async () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const order: string[] = [];
+    const answers = ["", "n"];
+    setDrainer(() => order.push("drain"));
+    setSyncReader(() => (order.push("read"), answers.shift() ?? null));
+    markStdinBroken();
+    expectStaleEnter();
+    expect(await askYesNo("Connect Stacklens to them?", true)).toBe(false);
+    // Drained once, before the question first appeared: the "n" typed after "Please answer y or n." survives.
+    expect(order).toEqual(["drain", "read", "read"]);
+  });
+
+  it("without an early approval a bare Enter still takes the default", async () => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    setDrainer(() => {});
+    setSyncReader(() => "");
+    markStdinBroken();
+    expect(await askYesNo("Connect Stacklens to them?", true)).toBe(true);
   });
 });
